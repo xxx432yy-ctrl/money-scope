@@ -1,7 +1,7 @@
 /* Money Scope — 端末内だけで動く家計簿。記録は localStorage（任意で AES-GCM 暗号化）にのみ保存し、外部へは送信しない。 */
 'use strict';
 {
-const VER = '1.9.0';
+const VER = '1.10.0';
 
 // ---------- 小さな道具 ----------
 const $ = s => document.querySelector(s);
@@ -232,7 +232,36 @@ function calc(m) {
 }
 
 // ---------- 表示 ----------
-const itemRow = x => `<button class="it" data-id="${esc(x.id)}"><span class="ic" style="--c:${catColor(x)}">${esc(String(x.cat).slice(0, 1))}</span><span class="m"><b>${esc(x.memo || x.cat)}</b><small>${esc([x.cat, x.pay, SRC[x.src]].filter(Boolean).join(' · '))}</small></span><span class="num ${x.t === 'e' ? '' : 'inc'}">${x.t === 'e' ? '' : '+'}${yen(x.amt)}</span></button>`;
+// ---------- カテゴリのアイコン ----------
+const IC = {
+  food: '<path d="M7 3v18M4 3v5a3 3 0 0 0 6 0V3M17 21V3c-2.2 1.6-3.5 4.4-3.5 8h3.5"/>',
+  coffee: '<path d="M4 8h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V8zM16 10h1.5a2.5 2.5 0 0 1 0 5H16M8 3v2M12 3v2M5 21h10"/>',
+  bag: '<path d="M5 8h14l-1.2 12.1a1 1 0 0 1-1 .9H7.2a1 1 0 0 1-1-.9L5 8zM9 8V6.5a3 3 0 0 1 6 0V8"/>',
+  house: '<path d="M3 11.5 12 4l9 7.5M5.5 9.5V20h13V9.5M10 20v-5.5h4V20"/>',
+  bolt: '<path d="M13 2.5 4.5 13.5H11l-1 8 8.5-11H12l1-8z"/>',
+  phone: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18h3"/>',
+  train: '<rect x="5" y="3" width="14" height="13" rx="3"/><path d="M5 10h14M8.5 13h.01M15.5 13h.01M8.5 16 6.5 20.5M15.5 16l2 4.5"/>',
+  car: '<path d="M5 16v-4l1.8-4.6A1 1 0 0 1 7.7 7h8.6a1 1 0 0 1 .9.6L19 12v4zM3.5 12h17M7 16v2.5M17 16v2.5M8 13.8h.01M16 13.8h.01"/>',
+  med: '<rect x="3.5" y="3.5" width="17" height="17" rx="4.5"/><path d="M12 8v8M8 12h8"/>',
+  book: '<path d="M4.5 5.5a2 2 0 0 1 2-2h13v14h-13a2 2 0 0 0-2 2v-14zM4.5 19.5a2 2 0 0 0 2 2h13v-4M8.5 7.5h7"/>',
+  game: '<path d="M7 7h10a5 5 0 0 1 0 10c-1.6 0-2.4-1.5-3.5-1.5h-3C9.4 15.5 8.6 17 7 17A5 5 0 0 1 7 7zM7.5 10.5v3M6 12h3M15.5 11h.01M17.5 13h.01"/>',
+  shirt: '<path d="M8.5 3.5 3 6.5l2 4 2.5-1v11h9v-11l2.5 1 2-4-5.5-3c-.6 1.4-1.9 2.2-3.5 2.2S9.1 4.9 8.5 3.5z"/>',
+  gift: '<rect x="3.5" y="8" width="17" height="4" rx="1"/><path d="M5.5 12v8.5h13V12M12 8v12.5M12 8C10.5 4.5 7 4.3 7 6.3 7 7.6 9 8 12 8zM12 8c1.5-3.5 5-3.7 5-1.7C17 7.6 15 8 12 8z"/>',
+  shield: '<path d="M12 3 19.5 6v6c0 4.6-3.2 7.8-7.5 9-4.3-1.2-7.5-4.4-7.5-9V6L12 3z"/><path d="m9 12 2.2 2.2L15.5 10"/>',
+  heart: '<path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z"/>',
+  yen: '<circle cx="12" cy="12" r="9"/><path d="m8.5 7 3.5 4.5L15.5 7M12 11.5V18M9 12.5h6M9 15.2h6"/>',
+  star: '<path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9L12 3.5z"/>',
+  up: '<path d="m3.5 16.5 6-6 4 4 7-7M15 7.5h5.5V13"/>',
+  plane: '<path d="M10.5 13.5 3 11l1.5-1.5 8 .5 4-4.5c1-1 2.8-1.3 3.3-.8s.2 2.3-.8 3.3l-4.5 4 .5 8-1.5 1.5-2.5-7.5-3 3V20l-1.5 1L5.5 18.5 3 16.5l1-1.5h3z"/>',
+  dots: '<path d="M6 12h.01M12 12h.01M18 12h.01" stroke-width="3.2"/>',
+  tag: '<path d="M3.5 12.2V4.5a1 1 0 0 1 1-1h7.7l9 9-8.7 8.7-9-9zM8 8h.01" />'
+};
+const ICMAP = [[/外食|飲み|酒|カフェ|コーヒー/, 'coffee'], [/食|飯|グルメ/, 'food'], [/日用|雑貨|生活/, 'bag'], [/住|家賃|ローン/, 'house'], [/光熱|電気|ガス|水道/, 'bolt'], [/通信|スマホ|携帯|ネット/, 'phone'],
+  [/車|ガソリン|駐車/, 'car'], [/交通|電車|移動/, 'train'], [/旅/, 'plane'], [/医|病院|薬|健康/, 'med'], [/教育|学|書籍|本|習い/, 'book'], [/娯楽|趣味|遊|レジャー|ゲーム/, 'game'],
+  [/衣|服|ファッション/, 'shirt'], [/交際|贈|プレゼント|冠婚|祝/, 'gift'], [/保険/, 'shield'], [/美容|コスメ|ヘア|ペット/, 'heart'], [/賞与|ボーナス/, 'star'], [/副|投資|配当|利息/, 'up'], [/給|給料|収入/, 'yen'], [/その他/, 'dots']];
+const icKey = (cat, t) => { const s = String(cat || ''); const m = ICMAP.find(([re]) => re.test(s)); return m ? m[1] : t === 'i' ? 'yen' : 'tag'; };
+const icon = (cat, t, size = 20) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[icKey(cat, t)]}</svg>`;
+const itemRow = x => `<button class="it" data-id="${esc(x.id)}"><span class="ic" style="--c:${catColor(x)}" title="${esc(x.cat)}">${icon(x.cat, x.t)}</span><span class="m"><b>${esc(x.memo || x.cat)}</b><small>${esc([x.cat, x.pay, SRC[x.src]].filter(Boolean).join(' · '))}</small></span><span class="num ${x.t === 'e' ? '' : 'inc'}">${x.t === 'e' ? '' : '+'}${yen(x.amt)}</span></button>`;
 const short = v => v >= 10000 ? (Math.round(v / 1000) / 10) + '万' : Math.round(v).toLocaleString('ja-JP');
 
 function renderHeader() {
@@ -286,7 +315,7 @@ function renderHome() {
   const cats = [...D.set.exp.map(k => ({ n: k.n, b: k.b, v: by[k.n] || 0 })), ...Object.keys(by).filter(n => !D.set.exp.some(k => k.n === n)).map(n => ({ n, b: 0, v: by[n] }))].filter(k => k.v).sort((x, y) => y.v - x.v);
   $('#catMore').hidden = cats.length <= 5; $('#catMore').textContent = S.catAll ? '閉じる' : 'すべて';
   $('#cats').innerHTML = (S.catAll ? cats : cats.slice(0, 5)).map(k => { const w = k.b ? Math.min(100, k.v / k.b * 100) : 100, o = k.b && k.v > k.b;
-    return `<div class="crow"><span>${esc(k.n)}</span><div class="bar"><i class="${o ? 'over' : ''}" style="width:${w}%"></i></div><span class="v ${o ? 'exp' : ''}">${yen(k.v)}${k.b ? ` <small>/ ${yen(k.b)}</small>` : ''}</span></div>`; }).join('') || '<p class="empty">まだ支出がありません</p>';
+    return `<div class="crow"><span class="cn"><i class="ci" style="--c:${catColor({ t: 'e', cat: k.n })}">${icon(k.n, 'e', 15)}</i>${esc(k.n)}</span><div class="bar"><i class="${o ? 'over' : ''}" style="width:${w}%"></i></div><span class="v ${o ? 'exp' : ''}">${yen(k.v)}${k.b ? ` <small>/ ${yen(k.b)}</small>` : ''}</span></div>`; }).join('') || '<p class="empty">まだ支出がありません</p>';
   const q = S.q.trim().toLowerCase();
   const f = c.a.filter(x => !q || (x.memo || '').toLowerCase().includes(q) || x.cat.toLowerCase().includes(q)).sort((x, y) => y.date.localeCompare(x.date) || (y.ts || 0) - (x.ts || 0));
   const g = {}; for (const x of f) (g[x.date] = g[x.date] || []).push(x);
@@ -335,7 +364,7 @@ function renderRep() {
     const by = {}; for (const m of ms) for (const x of itemsIn(per(m))) if (x.t === 'e') by[x.cat] = (by[x.cat] || 0) + x.amt;
     const list = Object.entries(by).map(([k, v]) => [k, v / n]).sort((a, b) => b[1] - a[1]), am = Math.max(1, ...list.map(x => x[1]));
     $('#avg').innerHTML = list.map(([k, v]) => { const b = (D.set.exp.find(c => c.n === k) || {}).b || 0;
-      return `<div class="crow"><span>${esc(k)}</span><div class="bar"><i class="${b && v > b ? 'over' : ''}" style="width:${v / am * 100}%"></i></div><span class="v num">${yen(v)} <small>/ ${b ? yen(b) : '—'}</small></span></div>`; }).join('') || '<p class="empty">記録がありません</p>';
+      return `<div class="crow"><span class="cn"><i class="ci" style="--c:${catColor({ t: 'e', cat: k })}">${icon(k, 'e', 15)}</i>${esc(k)}</span><div class="bar"><i class="${b && v > b ? 'over' : ''}" style="width:${v / am * 100}%"></i></div><span class="v num">${yen(v)} <small>/ ${b ? yen(b) : '—'}</small></span></div>`; }).join('') || '<p class="empty">記録がありません</p>';
   } else {
     const Y = S.cur.slice(0, 4), PY = String(Y - 1);
     const yr = y => { const from = per(y + '-01').from, to = per(y + '-12').to; return allItems().filter(x => x.date >= from && x.date <= to); };
@@ -621,7 +650,7 @@ function fillCats() {
   const list = F.t === 'e' ? D.set.exp.map(c => c.n) : D.set.inc;
   if (!list.includes(F.cat)) F.cat = list[0];
   $('#fcat').className = 'chips ' + F.t;
-  $('#fcat').innerHTML = list.map(n => `<button type="button" data-c="${esc(n)}" aria-pressed="${n === F.cat}">${esc(n)}</button>`).join('');
+  $('#fcat').innerHTML = list.map(n => `<button type="button" data-c="${esc(n)}" aria-pressed="${n === F.cat}">${icon(n, F.t, 16)}${esc(n)}</button>`).join('');
   $('#tE').setAttribute('aria-pressed', F.t === 'e'); $('#tI').setAttribute('aria-pressed', F.t === 'i');
   $('#payw').style.visibility = F.t === 'e' ? 'visible' : 'hidden';
   renderFSplit();
@@ -708,6 +737,75 @@ $('#subs').addEventListener('click', e => {
   D.fixed.push({ id: newId(), t: 'e', amt: Math.round(s.amt), cat: s.cat, pay: s.pay || 'カード', memo: s.name, day, from: day <= Number(T.slice(8)) ? shiftM(mk(T), 1) : mk(T) });
   save(); render(); toast(s.name + ' を固定費に登録しました');
 });
+
+// ---------- 初回ガイド ----------
+const G = { step: 0, inc: 0, save: 0, sd: 1, hh: 0, lines: 1, fixed: [] };
+const G_FIXED = () => [['家賃', '住居', '口座引落'], ['スマホ', '通信', 'カード'], ['ネット回線', '通信', 'カード'], ['保険', '保険', '口座引落'], ['サブスク', '娯楽', 'カード']]
+  .map(([memo, cat, pay]) => ({ memo, cat: D.set.exp.some(c => c.n === cat) ? cat : (D.set.exp[0] || {}).n || 'その他', pay, amt: 0, day: 27 }));
+const G_STEPS = 5;
+function openGuide() {
+  Object.assign(G, { step: 0, inc: D.set.income || 0, save: D.set.save || 0, sd: sd(), hh: D.set.hh || 0, lines: D.set.lines || 1, fixed: G_FIXED() });
+  $('#guide').hidden = false; renderGuide();
+}
+const gNum = (id, v, ph) => `<input class="inp r num" id="${id}" inputmode="numeric" value="${v ? Number(v).toLocaleString('ja-JP') : ''}" placeholder="${ph}">`;
+const gFree = () => G.inc - G.fixed.reduce((s, f) => s + (f.amt || 0), 0) - G.save;
+function renderGuide() {
+  const s = G.step, dots = `<div class="gdots">${[...Array(G_STEPS)].map((_, i) => `<i class="${i === s ? 'on' : i < s ? 'done' : ''}"></i>`).join('')}</div>`;
+  let h = '';
+  if (s === 0) h = `<div class="ghero"><img src="icon-192.png" alt="" width="84" height="84"><h2>Money Scope へようこそ</h2><p>今月あといくら自由に使えるかを、ひと目でわかるようにする家計簿です。</p></div>
+    <ul class="gpts"><li>${icon('収入', 'i', 22)}<span><b>自由に使えるお金がすぐわかる</b>手取りから固定費と貯金を引いた残りを表示します</span></li>
+    <li>${icon('保険', 'e', 22)}<span><b>記録はこのiPhoneの中だけ</b>外部に送ったり、誰かが見たりすることはありません</span></li>
+    <li>${icon('その他', 'e', 22)}<span><b>設定は1分</b>あとからいつでも変えられます</span></li></ul>`;
+  if (s === 1) h = `<h2>毎月の手取りは？</h2><p class="p">給与明細の「差引支給額」（振り込まれる金額）です。家計全体で管理する場合は、世帯の合計を入れてください。</p>
+    <label class="flab" for="gInc">月の手取り</label>${gNum('gInc', G.inc, '280,000')}
+    <label class="flab" for="gSave">先取り貯金（毎月残したい金額）</label>${gNum('gSave', G.save, '30,000')}
+    <label class="flab" for="gSd">給料日（この日から1か月で集計します）</label><select class="inp" id="gSd">${[...Array(28)].map((_, i) => `<option value="${i + 1}"${i + 1 === G.sd ? ' selected' : ''}>${i + 1}日${i === 0 ? '（月初め）' : ''}</option>`).join('')}</select>`;
+  if (s === 2) h = `<h2>毎月の固定費は？</h2><p class="p">金額を入れたものだけ登録され、毎月その日に自動で記録されます。わからないものは空欄のままで大丈夫です。</p>
+    <div class="gfx">${G.fixed.map((f, i) => `<div class="gfr"><span class="ci" style="--c:${catColor({ t: 'e', cat: f.cat })}">${icon(f.cat, 'e', 15)}</span><input class="inp" data-gm="${i}" value="${esc(f.memo)}" maxlength="30" aria-label="名前"><input class="inp r num" data-ga="${i}" inputmode="numeric" value="${f.amt ? f.amt.toLocaleString('ja-JP') : ''}" placeholder="金額" aria-label="金額"><select class="inp" data-gd="${i}" aria-label="引き落とし日">${[...Array(31)].map((_, d) => `<option value="${d + 1}"${d + 1 === f.day ? ' selected' : ''}>${d === 30 ? '末日' : d + 1 + '日'}</option>`).join('')}</select></div>`).join('')}</div>
+    <button type="button" class="lnk" id="gAddF">＋ 固定費を追加</button>`;
+  if (s === 3) h = `<h2>あなたについて</h2><p class="p">「見直し提案」で、光熱費やスマホ代を相場と比べるときに使います。</p>
+    <div class="grid2"><div><label class="flab" for="gHh">世帯人数</label><select class="inp" id="gHh"><option value="0">答えない</option>${[1, 2, 3, 4].map(n => `<option value="${n}"${n === G.hh ? ' selected' : ''}>${n === 4 ? '4人以上' : n + '人'}</option>`).join('')}</select></div>
+    <div><label class="flab" for="gLines">スマホの回線数</label><select class="inp" id="gLines">${[1, 2, 3, 4, 5, 6].map(n => `<option${n === G.lines ? ' selected' : ''}>${n}</option>`).join('')}</select></div></div>`;
+  if (s === 4) { const fx = G.fixed.reduce((t, f) => t + (f.amt || 0), 0), fr = gFree();
+    h = `<h2>準備ができました</h2>` + (G.inc ? `<div class="eq gsum"><span>手取り</span><span class="num">${yen(G.inc)}</span><span>固定費</span><span class="num">−${yen(fx)}</span><span>先取り貯金</span><span class="num">−${yen(G.save)}</span><span class="tot">自由に使えるお金</span><span class="num tot">${yen(fr)}</span></div>
+      <p class="p">1か月で自由に使えるのは <b class="num">${yen(fr)}</b>、1日あたり約 <b class="num">${yen(fr / 30)}</b> です。使った分はホームの「＋」から記録しましょう。</p>`
+      : '<p class="p">手取りはあとから「設定 → 自由に使えるお金」で入れられます。</p>')
+      + `<div class="gpass">${icon('保険', 'e', 22)}<span><b>パスコードロック（おすすめ）</b>6桁のパスコードで記録を暗号化し、アプリを離れると自動でロックします。</span></div>`; }
+  $('#gBody').innerHTML = dots + `<div class="gin">${h}</div>`;
+  $('#gBack').hidden = s === 0;
+  $('#gSkip').hidden = s === G_STEPS - 1;
+  $('#gNext').textContent = s === 0 ? 'はじめる' : s === G_STEPS - 1 ? '使いはじめる' : '次へ';
+  $('#gLock').hidden = s !== G_STEPS - 1 || !!KEY;
+  $('#gBody').scrollTop = 0;
+}
+function gCollect() {
+  const v = id => $('#' + id) ? digits($('#' + id).value) : null;
+  if (G.step === 1) { G.inc = v('gInc'); G.save = v('gSave'); G.sd = Number($('#gSd').value) || 1; }
+  if (G.step === 3) { G.hh = Number($('#gHh').value) || 0; G.lines = Number($('#gLines').value) || 1; }
+}
+function finishGuide(lock) {
+  gCollect();
+  const T = today(), cm = mk(T);
+  D.set.income = G.inc || 0; D.set.save = G.save || 0; D.set.sd = G.sd; D.set.hh = G.hh; D.set.lines = G.lines;
+  for (const f of G.fixed) if (f.amt > 0) D.fixed.push({ id: newId(), t: 'e', amt: f.amt, cat: f.custom ? catOf(f.memo, 'e') : f.cat, pay: f.pay, memo: (f.memo || f.cat).slice(0, 30), day: f.day, from: cm });
+  D.onboarded = T; S.cur = periodOf(T);
+  const n = applyFixed(); save();
+  $('#guide').hidden = true; S.view = 'home'; render(); scrollTo(0, 0);
+  if (lock && crypto.subtle) showLock('set1');
+  else toast(n ? '設定しました。固定費を' + n + '件記録しました' : '設定しました');
+}
+$('#gNext').addEventListener('click', () => { gCollect(); if (G.step >= G_STEPS - 1) return finishGuide(false); G.step++; renderGuide(); });
+$('#gBack').addEventListener('click', () => { gCollect(); G.step = Math.max(0, G.step - 1); renderGuide(); });
+$('#gSkip').addEventListener('click', () => { if (G.step === 0) { D.onboarded = today(); save(); $('#guide').hidden = true; toast('設定はあとから「設定」タブでできます'); return; } gCollect(); G.step++; renderGuide(); });
+$('#gLock').addEventListener('click', () => finishGuide(true));
+$('#gBody').addEventListener('input', e => {
+  const t = e.target;
+  if (t.id === 'gInc' || t.id === 'gSave' || t.dataset.ga != null) { const n = digits(t.value); t.value = n ? n.toLocaleString('ja-JP') : ''; if (t.dataset.ga != null) G.fixed[+t.dataset.ga].amt = n; }
+  if (t.dataset.gm != null) { const f = G.fixed[+t.dataset.gm]; f.memo = t.value; }
+});
+$('#gBody').addEventListener('change', e => { const t = e.target; if (t.dataset.gd != null) G.fixed[+t.dataset.gd].day = Number(t.value); });
+$('#gBody').addEventListener('click', e => { if (e.target.id === 'gAddF') { gCollect(); G.fixed.push({ memo: '', cat: catOf('', 'e'), pay: 'カード', amt: 0, day: 27, custom: true }); renderGuide(); const a = document.querySelectorAll('[data-gm]'); a[a.length - 1]?.focus(); } });
+$('#gAgain').addEventListener('click', openGuide);
 
 // ---------- 見直し提案の操作 ----------
 const tipSave = () => { if (!S.sample) save(); render(); };
@@ -1242,6 +1340,7 @@ function start() {
   S.cur = periodOf(today()); S.sample = !D.items.length;
   $('#wCat').innerHTML = catOpts('e');
   const n = applyFixed(); render(); if (n) toast('固定費を' + n + '件、自動で記録しました');
+  if (!D.onboarded && !D.items.length && !D.fixed.length && !D.set.income) openGuide();
   updateMarket();
 }
 setInterval(() => { if (D && today() !== lastDay) { lastDay = today(); applyFixed(); render(); } }, 60e3);

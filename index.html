@@ -183,6 +183,7 @@
     <details class="grp"><summary>このアプリについて</summary><div class="in">
       <p class="p" id="where"></p>
       <p class="p">バージョン <span id="ver"></span></p>
+      <button class="btn sm" id="gAgain">初回ガイドをもう一度見る</button>
     </div></details>
   </section>
 </main>
@@ -216,6 +217,15 @@
     </div>
     <div class="brow" style="margin-top:12px"><button class="btn red" type="submit" style="flex:1">保存</button><button class="btn" type="button" id="fcancel">閉じる</button><button class="btn dan" type="button" id="fdel" hidden>削除</button></div>
   </form>
+</div>
+
+<!-- 初回ガイド -->
+<div class="guide" id="guide" hidden>
+  <div class="gwrap">
+    <div class="gtop"><button type="button" class="lnk" id="gBack" hidden>‹ 戻る</button><button type="button" class="lnk" id="gSkip">スキップ</button></div>
+    <div class="gbody" id="gBody"></div>
+    <div class="gfoot"><button type="button" class="btn" id="gLock" hidden>パスコードを設定して始める</button><button type="button" class="btn red" id="gNext">はじめる</button></div>
+  </div>
 </div>
 
 <!-- 取り込みシート -->
