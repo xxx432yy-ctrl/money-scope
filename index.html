@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Money Scope</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Money Scope">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#10191e" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top pad"><div class="topin">
+  <span class="brand"><svg viewBox="0 0 100 100" aria-hidden="true"><g fill="none" stroke="var(--red)" stroke-width="6.5" stroke-linecap="square"><path d="M32 26 L43 41 L54 26"/><path d="M43 41 V62"/><path d="M33 45 H53"/><path d="M33 53 H53"/></g><circle cx="43" cy="43" r="27" fill="none" stroke="var(--ink)" stroke-width="8"/><line x1="64" y1="64" x2="84" y2="84" stroke="var(--red)" stroke-width="12" stroke-linecap="round"/></svg><b>Money Scope</b></span>
+  <div class="mnav" id="mnav"><button class="ib" id="prev" aria-label="前へ">‹</button><div class="mt"><h1 id="mon">—</h1><small id="range"></small></div><button class="ib" id="next" aria-label="次へ">›</button></div>
+</div></header>
+
+<main class="pad">
+  <section class="view" id="v-home">
+    <div id="homeNote" hidden></div>
+    <div class="card hero">
+      <div class="lab" id="bigLab">自由に使えるお金</div>
+      <div class="big" id="big">¥0</div>
+      <div class="meter"><i id="fill"></i><b id="pace"></b></div>
+      <div class="hsub"><span id="hUse"></span><span id="hPace"></span></div>
+      <div id="eqWrap"></div>
+    </div>
+    <div class="tiles">
+      <div class="card tile"><span class="lab" id="t1L">今日あと</span><span class="v" id="t1V"></span><span class="s" id="t1S"></span></div>
+      <div class="card tile"><span class="lab" id="t2L">月末の見込み</span><span class="v" id="t2V"></span><span class="s" id="t2S"></span></div>
+    </div>
+    <button class="card hometip" id="homeTip" hidden></button>
+    <div class="chips2" id="payBk"></div>
+    <div id="preW" hidden><h2>ワンタップ記録</h2><div class="strip" id="presets"></div></div>
+    <div class="card"><div class="h2r"><h2>カテゴリ</h2><button class="lnk" id="catMore" hidden>すべて</button></div><div id="cats"></div></div>
+    <div class="card col2">
+      <div class="h2r"><h2>明細</h2><span><button class="lnk" id="openRc">レシート</button><button class="lnk" id="openImp">取り込み</button></span></div>
+      <input class="srch" id="q" type="search" placeholder="検索" aria-label="明細を検索">
+      <div id="list"></div>
+    </div>
+  </section>
+
+  <section class="view" id="v-cal" hidden>
+    <div class="card"><div class="cal" id="cal"></div>
+      <div class="scale">少<i style="background:var(--pn)"></i><i style="background:color-mix(in srgb,var(--red) 12%,var(--pn))"></i><i style="background:color-mix(in srgb,var(--red) 28%,var(--pn))"></i><i style="background:color-mix(in srgb,var(--red) 50%,var(--pn))"></i><i style="background:var(--red)"></i>多</div></div>
+    <div class="kpi" id="calKpi"></div>
+    <div class="card"><div class="h2r"><h2 id="calDayH">日付をタップ</h2><button class="lnk" id="calAdd" hidden>＋ 記録</button></div><div id="calList"></div></div>
+  </section>
+
+  <section class="view" id="v-rep" hidden>
+    <div class="card" id="tipsCard"><h2>見直し提案</h2><div id="tips"></div></div>
+    <div class="seg3" role="group" aria-label="期間"><button id="rm6" aria-pressed="true">6か月</button><button id="rmY" aria-pressed="false">年間</button></div>
+    <div id="rep6" class="view" style="padding:0">
+      <div class="kpi" id="kpi"></div>
+      <div class="card"><h2 id="trendH">推移</h2><div class="legend"><span><b style="background:var(--sl)"></b>収入</span><span><b style="background:var(--red)"></b>支出</span></div><div id="trend"></div></div>
+      <div class="card"><h2>カテゴリ別 月平均</h2><div id="avg"></div></div>
+    </div>
+    <div id="repY" class="view" style="padding:0" hidden>
+      <div class="kpi" id="ykpi"></div>
+      <div class="card"><h2>月ごと</h2><div class="legend"><span><b style="background:var(--sl)"></b>収入</span><span><b style="background:var(--red)"></b>支出</span></div><div id="ytrend"></div></div>
+      <div class="card"><h2>カテゴリ別・前年比</h2><div class="scroll"><table class="tbl" id="ycat"></table></div></div>
+    </div>
+    <div class="card"><h2>サブスク・定期支払い</h2><div id="subs"></div></div>
+  </section>
+
+  <section class="view setw" id="v-wish" hidden>
+    <div class="kpi"><div><span class="lab">見送って節約</span><span class="num good" id="saved">¥0</span></div><div><span class="lab">ルール</span><span class="num" style="font-size:17px;padding-top:4px">72時間待つ</span></div></div>
+    <form id="wForm" class="card" novalidate>
+      <h2>欲しい物を保留する</h2>
+      <div class="grid2"><input class="inp" id="wName" placeholder="欲しい物" maxlength="40" aria-label="欲しい物"><input class="inp r" id="wAmt" inputmode="numeric" placeholder="金額" aria-label="金額"></div>
+      <div class="brow" style="margin-bottom:0"><select class="inp" id="wCat" aria-label="カテゴリ" style="flex:1"></select><button class="btn pri" type="submit">保留</button></div>
+    </form>
+    <div class="card" id="wList"></div>
+  </section>
+
+  <section class="view setw" id="v-set" hidden>
+    <details class="grp" id="grpFree" open><summary>自由に使えるお金</summary><div class="in">
+      <div class="grid2">
+        <div><label class="flab" for="sInc">月の手取り</label><input class="inp r" id="sInc" inputmode="numeric" placeholder="280,000"></div>
+        <div><label class="flab" for="sSave">先取り貯金</label><input class="inp r" id="sSave" inputmode="numeric" placeholder="30,000"></div>
+      </div>
+      <p class="p" id="sIncHint"></p>
+      <div class="eq" id="freeCalc" style="margin-top:10px"></div>
+    </div></details>
+    <details class="grp"><summary>見直し提案<small id="tsum"></small></summary><div class="in">
+      <div class="grid2">
+        <div><label class="flab" for="sHh">世帯人数</label><select class="inp" id="sHh"><option value="0">未設定</option><option value="1">1人</option><option value="2">2人</option><option value="3">3人</option><option value="4">4人以上</option></select></div>
+        <div><label class="flab" for="sLines">スマホの回線数</label><select class="inp" id="sLines"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></div>
+      </div>
+      <p class="p">光熱費・保険は世帯人数で、スマホ代は回線数で相場と比べます。</p>
+      <label class="chk"><input type="checkbox" id="mktAuto">相場データを月1回ネットから更新する</label>
+      <div class="brow" style="align-items:center"><span class="p" id="mktInfo" style="flex:1;margin:0"></span><button class="btn sm" id="mktNow">今すぐ確認</button></div>
+      <p class="p">受け取るのはこのアプリの置き場所にある相場ファイルだけです。家計の記録や設定は送りません。</p>
+      <div id="tipsOff" style="margin-top:8px"></div>
+    </div></details>
+    <details class="grp"><summary>月の区切り・日割り</summary><div class="in">
+      <label class="flab" for="sd">月の開始日</label>
+      <select class="inp" id="sd"></select>
+      <label class="chk"><input type="checkbox" id="carry">使い残しを翌日に繰り越す</label>
+    </div></details>
+    <details class="grp"><summary>カテゴリと予算<small id="bsum"></small></summary><div class="in">
+      <div id="ecats"></div>
+      <div class="srow"><input class="inp" id="nc" placeholder="新しいカテゴリ" aria-label="新しいカテゴリ名"><input class="inp r" id="nb" inputmode="numeric" placeholder="予算" aria-label="予算"><button class="x" id="addc" aria-label="追加">＋</button></div>
+      <label class="flab">収入カテゴリ</label>
+      <div class="chips" id="icats"></div>
+      <div class="brow"><input class="inp" id="ni" placeholder="新しい収入カテゴリ" style="flex:1" aria-label="新しい収入カテゴリ名"><button class="btn" id="addi">追加</button></div>
+    </div></details>
+    <details class="grp"><summary>固定費<small id="fsum"></small></summary><div class="in">
+      <div id="flist"></div>
+      <label class="flab">新しく登録（毎月自動で記録）</label>
+      <div class="grid2">
+        <input class="inp" id="fMemo" placeholder="名前（家賃など）" maxlength="30" aria-label="名前">
+        <input class="inp r" id="fAmt" inputmode="numeric" placeholder="金額" aria-label="金額">
+        <select class="inp" id="fT" aria-label="支出か収入"><option value="e">支出</option><option value="i">収入</option></select>
+        <select class="inp" id="fCat" aria-label="カテゴリ"></select>
+        <select class="inp" id="fDay" aria-label="日付"></select>
+        <select class="inp" id="fPay" aria-label="支払い方法"></select>
+      </div>
+      <div class="brow"><button class="btn pri" id="fAdd">登録</button></div>
+    </div></details>
+    <details class="grp"><summary>ワンタップ記録<small id="psum"></small></summary><div class="in">
+      <p class="p">記録画面の「ワンタップに登録」で追加できます。</p>
+      <div id="plist"></div>
+    </div></details>
+    <details class="grp"><summary>自動分類</summary><div class="in">
+      <div id="rlist"></div>
+      <div class="srow"><input class="inp" id="rK" placeholder="キーワード" aria-label="キーワード"><select class="inp" id="rC" aria-label="カテゴリ"></select><button class="x" id="rAdd" aria-label="追加">＋</button></div>
+      <p class="p">手で直した分類は自動で覚えます（<span id="learnN">0</span>件）</p>
+      <button class="btn sm" id="rReset">覚えた分類をリセット</button>
+    </div></details>
+    <details class="grp"><summary>自動入力（ショートカット）</summary><div class="in">
+      <p class="p">iPhoneのショートカットで支払い情報を「受信箱」ファイルにため、「取り込み」→「受信箱ファイル」で読み込みます。iPhoneの外には出ません。</p>
+      <label class="flab">Gmailなどの利用通知メール</label>
+      <ol class="steps">
+        <li>GmailのアカウントをiPhoneの「メール」アプリに追加</li>
+        <li>ショートカット →「オートメーション」→「メール」：差出人にカード会社のアドレスを入れ「すぐに実行」</li>
+        <li>「テキスト」：<code>MSMAIL|受信日</code>／<code>本文</code>／<code>MSEND</code> を3行で</li>
+        <li>「テキストファイルに追加」：このiPhone内の <code>MoneyScope受信箱.txt</code></li>
+      </ol>
+      <label class="flab">Apple Pay</label>
+      <ol class="steps">
+        <li>「オートメーション」→「ウォレット」：カードを選び「すぐに実行」</li>
+        <li>「テキスト」：<code>MS|日付|金額|加盟店|カード</code></li>
+        <li>同じ受信箱ファイルに追加</li>
+      </ol>
+      <label class="flab" id="rcHow">レシート・領収書（まとめて撮影OK）</label>
+      <ol class="steps">
+        <li>新規ショートカットを作り、名前を「レシート読み取り」に</li>
+        <li>「数字を要求」（何枚撮りますか？）→「写真を撮る」：枚数に「数字」、カメラのプレビューをオン（撮影済みの写真なら「写真を選択」で「複数を選択」をオン）</li>
+        <li>「各項目を繰り返す」の中に「画像からテキストを抽出」と「テキスト」：<code>MSRCPT</code>／<code>抽出されたテキスト</code>／<code>MSEND</code> を3行で</li>
+        <li>繰り返しの後に「テキストを結合」（改行）→「クリップボードにコピー」</li>
+        <li>Money Scopeの明細「レシート」→「貼り付け」。1枚に1レシートで撮ると、レシートごとに分かれます</li>
+      </ol>
+      <label class="flab">背面タップ</label>
+      <ol class="steps">
+        <li>金額を「入力を要求」、カテゴリを「メニューから選択」</li>
+        <li><code>MS|現在の日付|金額|メモ||カテゴリ</code> を受信箱に追加</li>
+        <li>設定 → アクセシビリティ → タッチ → 背面タップ に割り当て</li>
+      </ol>
+    </div></details>
+    <details class="grp"><summary>パスコードロック<small id="lsum"></small></summary><div class="in">
+      <p class="p">6桁のパスコードで記録を暗号化します。忘れると復元できません。</p>
+      <div class="brow"><button class="btn pri" id="lSet">設定する</button><button class="btn" id="lChg" hidden>変更</button><button class="btn dan" id="lDel" hidden>解除</button></div>
+      <label class="flab" for="lMin">自動ロック</label>
+      <select class="inp" id="lMin"><option value="0">すぐに</option><option value="1">1分後</option><option value="5">5分後</option></select>
+    </div></details>
+    <details class="grp"><summary>バックアップ<small id="lastbk"></small></summary><div class="in">
+      <div class="brow"><button class="btn pri" id="dljson">バックアップを保存</button><button class="btn" id="dlcsv">CSV書き出し</button></div>
+      <p class="p" id="bkEncNote"></p>
+      <div class="brow"><label class="btn" for="rsf">復元</label><input type="file" id="rsf" accept=".json,application/json" hidden></div>
+      <div id="rsPinW" hidden><label class="flab" for="rsPin">バックアップ時のパスコード</label><input class="inp" id="rsPin" type="password" inputmode="numeric" maxlength="6" autocomplete="off"></div>
+      <div class="brow"><button class="btn dan" id="rsb" hidden>上書きして復元</button></div>
+    </div></details>
+    <details class="grp"><summary>このアプリについて</summary><div class="in">
+      <p class="p" id="where"></p>
+      <p class="p">バージョン <span id="ver"></span></p>
+    </div></details>
+  </section>
+</main>
+
+<button class="fab" id="fab" aria-label="記録する">＋</button>
+<nav class="tabs" aria-label="画面">
+  <button data-v="home" aria-current="page"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>ホーム</button>
+  <button data-v="cal"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>カレンダー</button>
+  <button data-v="rep"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>レポート</button>
+  <button data-v="wish"><svg viewBox="0 0 24 24"><path d="M7 3h10M7 21h10M8 3c0 5 8 5 8 9s-8 4-8 9M16 3c0 5-8 5-8 9"/></svg>保留</button>
+  <button data-v="set"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>設定</button>
+</nav>
+
+<!-- 記録シート -->
+<div class="scrim" id="scrim" hidden>
+  <form class="sheet" id="form" novalidate>
+    <div class="hd"><h3 id="fh">記録する</h3><button type="button" class="btn sm" id="fPaste">貼り付け</button></div>
+    <div class="seg"><button type="button" id="tE" aria-pressed="true">支出</button><button type="button" id="tI" aria-pressed="false">収入</button></div>
+    <div class="amt"><span>¥</span><input id="famt" inputmode="numeric" autocomplete="off" placeholder="0" aria-label="金額"></div>
+    <div class="err" id="ferr"></div>
+    <span class="flab">カテゴリ</span><div class="chips" id="fcat"></div>
+    <div class="two">
+      <div><label class="flab" for="fdate">日付</label><input class="inp" type="date" id="fdate"></div>
+      <div id="payw"><label class="flab" for="fpay">支払い方法</label><select class="inp" id="fpay"></select></div>
+    </div>
+    <label class="flab" for="fmemo">メモ</label><input class="inp" id="fmemo" maxlength="60" placeholder="例：スーパー、ランチ">
+    <div id="fSplitW"><div id="fSplit"></div><p class="rsum" id="fSRest" hidden></p><button type="button" class="lnk" id="fSAdd">＋ カテゴリを分ける</button></div>
+    <div id="fOpts">
+      <label class="chk"><input type="checkbox" id="fPre">ワンタップに登録</label>
+      <label class="chk"><input type="checkbox" id="fFix">毎月の固定費にする</label>
+    </div>
+    <div class="brow" style="margin-top:12px"><button class="btn red" type="submit" style="flex:1">保存</button><button class="btn" type="button" id="fcancel">閉じる</button><button class="btn dan" type="button" id="fdel" hidden>削除</button></div>
+  </form>
+</div>
+
+<!-- 取り込みシート -->
+<div class="scrim" id="iscrim" hidden>
+  <div class="sheet" id="isheet">
+    <div class="hd"><h3>取り込み</h3><button type="button" class="btn sm" id="iClose">閉じる</button></div>
+    <div class="tabs2"><button type="button" id="iTR" aria-pressed="false">レシート</button><button type="button" id="iTP" aria-pressed="true">通知・メール</button><button type="button" id="iTC" aria-pressed="false">明細CSV</button></div>
+    <div id="iPaste">
+      <p class="p" id="iRHint" hidden>ショートカット「レシート読み取り」で撮影すると、文字の読み取りはiPhone内で行われ、結果がコピーされます。ここで「貼り付け」を押すと、レシートごとに確認できます。<button type="button" class="lnk" id="goRcHow">作り方 ›</button></p>
+            <textarea class="inp" id="iText" placeholder="利用通知のメールやSMSを貼り付け"></textarea>
+      <div class="brow"><button type="button" class="btn" id="iClip">貼り付け</button><label class="btn" for="iInbox" id="iInboxL">受信箱ファイル</label><input type="file" id="iInbox" accept=".txt,text/plain" hidden><button type="button" class="btn pri" id="iParse">読み取る</button></div>
+    </div>
+    <div id="iCsv" hidden>
+            <div class="brow"><label class="btn pri" for="iFile">CSVファイルを選ぶ</label><input type="file" id="iFile" accept=".csv,text/csv,text/plain" hidden><span class="p" id="iFname"></span></div>
+      <div class="map" id="iMap" hidden>
+        <div><label for="mDate">日付の列</label><select class="inp" id="mDate"></select></div>
+        <div><label for="mMemo">内容（店名）の列</label><select class="inp" id="mMemo"></select></div>
+        <div><label for="mOut">支出金額の列</label><select class="inp" id="mOut"></select></div>
+        <div><label for="mIn">収入（入金）の列</label><select class="inp" id="mIn"></select></div>
+        <div><label for="mPay">支払い方法</label><select class="inp" id="mPay"></select></div>
+      </div>
+    </div>
+    <div id="iRes"></div>
+    <div class="brow" id="iGoW" hidden><button type="button" class="btn red" id="iGo" style="flex:1">取り込む</button></div>
+  </div>
+</div>
+
+<!-- ロック画面 -->
+<div class="lock" id="lock" hidden>
+  <div class="lockin">
+    <svg viewBox="0 0 100 100" aria-hidden="true"><g fill="none" stroke="var(--red)" stroke-width="6.5" stroke-linecap="square"><path d="M32 26 L43 41 L54 26"/><path d="M43 41 V62"/><path d="M33 45 H53"/><path d="M33 53 H53"/></g><circle cx="43" cy="43" r="27" fill="none" stroke="var(--ink)" stroke-width="8"/><line x1="64" y1="64" x2="84" y2="84" stroke="var(--red)" stroke-width="12" stroke-linecap="round"/></svg>
+    <p id="lmsg">パスコードを入力</p>
+    <div class="dots" id="dots"></div>
+    <p class="err" id="lerr"></p>
+    <div class="keys" id="keys"></div>
+  </div>
+</div>
+
+<div id="toast" hidden role="status"><span id="tmsg"></span><button id="tact" hidden>元に戻す</button></div>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,1260 @@
+/* Money Scope — 端末内だけで動く家計簿。記録は localStorage（任意で AES-GCM 暗号化）にのみ保存し、外部へは送信しない。 */
+'use strict';
+{
+const VER = '1.9.0';
+
+// ---------- 小さな道具 ----------
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const yen = n => (n < 0 ? '−' : '') + '¥' + Math.abs(Math.round(n)).toLocaleString('ja-JP');
+const pad = n => String(n).padStart(2, '0');
+const today = () => { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
+const mk = d => d.slice(0, 7);
+const shiftM = (m, k) => { let [y, mo] = m.split('-').map(Number); mo += k; while (mo < 1) { mo += 12; y--; } while (mo > 12) { mo -= 12; y++; } return y + '-' + pad(mo); };
+const dim = m => { const [y, mo] = m.split('-').map(Number); return new Date(y, mo, 0).getDate(); };
+const dnum = s => { const [y, m, d] = s.split('-').map(Number); return Date.UTC(y, m - 1, d) / 864e5; };
+const dstr = n => { const d = new Date(n * 864e5); return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()); };
+const WD = '日月火水木金土';
+const wday = s => new Date(dnum(s) * 864e5).getUTCDay();
+const dlabel = d => Number(d.slice(5, 7)) + '月' + Number(d.slice(8)) + '日(' + WD[wday(d)] + ')';
+const mlabel = m => m.slice(0, 4) + '年' + Number(m.slice(5)) + '月';
+const md = d => Number(d.slice(5, 7)) + '/' + Number(d.slice(8));
+const newId = () => 'i' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const toHalf = s => String(s ?? '').normalize('NFKC').replace(/[，]/g, ',').replace(/[－−ー]/g, m => m === 'ー' ? m : '-');
+const digits = s => Number(toHalf(s).replace(/[^\d]/g, '')) || 0;
+const norm = s => toHalf(s).toLowerCase().replace(/\s+/g, '').replace(/[0-9]+/g, '');
+const median = a => { const b = [...a].sort((x, y) => x - y); return b.length ? b[Math.floor(b.length / 2)] : 0; };
+const LS = {
+  get(k) { try { return localStorage.getItem(k); } catch (_) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); return true; } catch (_) { return false; } },
+  del(k) { try { localStorage.removeItem(k); } catch (_) {} }
+};
+const PAY = ['現金', 'カード', '電子マネー', '口座引落'];
+const SRC = { fixed: '固定費', csv: 'CSV', paste: '通知', pay: '受信箱', mail: 'メール', rcpt: 'レシート' };
+const DEFEXP = () => [['食費',50000],['日用品',10000],['住居',90000],['水道光熱',15000],['通信',8000],['交通',8000],['医療',5000],['教育',10000],['娯楽',15000],['衣服',8000],['交際',10000],['保険',10000],['その他',10000]].map(([n, b]) => ({ n, b }));
+const BUILTIN = [
+  [/セブン|ローソン|ファミリーマート|ファミマ|ミニストップ|デイリーヤマザキ|コンビニ|イオン|西友|ライフ|イトーヨーカドー|まいばすけっと|業務スーパー|スーパー|マルエツ|サミット|オーケー|成城石井|コープ|生協|ランチ|マクドナルド|スターバックス|スタバ|ドトール|吉野家|すき家|松屋|ガスト|サイゼリヤ|ベーカリー|パン/i, '食費'],
+  [/マツモトキヨシ|マツキヨ|ウエルシア|スギ薬局|ツルハ|サンドラッグ|ドラッグ|ダイソー|セリア|無印|ニトリ|カインズ|ホームセンター|100円/i, '日用品'],
+  [/JR|東日本旅客|メトロ|地下鉄|鉄道|バス|タクシー|GO|Suica|PASMO|ICOCA|ETC|駐車|ガソリン|ENEOS|出光|コスモ/i, '交通'],
+  [/電力|でんき|電気|ガス|水道/i, '水道光熱'],
+  [/docomo|ドコモ|au|KDDI|ソフトバンク|softbank|楽天モバイル|ahamo|povo|LINEMO|UQ|ワイモバイル|NURO|光回線|プロバイダ/i, '通信'],
+  [/病院|クリニック|医院|歯科|薬局|調剤/i, '医療'],
+  [/Netflix|Spotify|Apple\.com|iTunes|Amazon\s*Prime|プライム|Disney|U-NEXT|Hulu|YouTube|映画|シネマ|TOHO|カラオケ|書店|ブックオフ|Kindle|Nintendo|PlayStation|Steam/i, '娯楽'],
+  [/ユニクロ|UNIQLO|GU|ZARA|H&M|しまむら|ABC-MART/i, '衣服'],
+  [/保険|生命|損保/i, '保険'],
+  [/家賃|管理費|住宅/i, '住居']
+];
+
+// ---------- 状態 ----------
+let D = null;          // 保存されるデータ（ロック中は null）
+let KEY = null, SALT = null; // パスコードから作った暗号鍵
+const S = { cur: null, view: 'home', q: '', sample: false, rmode: '6m', calSel: null };
+
+function blank() {
+  return { v: 2, set: { exp: DEFEXP(), inc: ['給与', '賞与', '副収入', 'その他'], sd: 1, carry: true, lockMin: 1, income: 0, save: 0, hh: 0, lines: 1 },
+    items: [], fixed: [], fixedDone: {}, presets: [], rules: [], memo: {}, wish: [], seen: [], csvMaps: {}, tips: {}, pcat: {}, lastbk: null };
+}
+function normalize(d) {
+  const b = blank();
+  if (!d || typeof d !== 'object') return b;
+  const o = { ...b, ...d, set: { ...b.set, ...(d.set || {}) } };
+  o.set.exp = Array.isArray(o.set.exp) ? o.set.exp.map(c => ({ n: String(c.n), b: Number(c.b) || 0 })) : DEFEXP();
+  o.set.inc = Array.isArray(o.set.inc) && o.set.inc.length ? o.set.inc.map(String) : b.set.inc;
+  o.set.sd = Math.min(28, Math.max(1, Number(o.set.sd) || 1));
+  o.set.hh = Math.min(4, Math.max(0, Number(o.set.hh) || 0)); o.set.lines = Math.min(9, Math.max(1, Number(o.set.lines) || 1));
+  o.set.income = Math.max(0, Number(o.set.income) || 0); o.set.save = Math.max(0, Number(o.set.save) || 0);
+  for (const k of ['items', 'fixed', 'presets', 'rules', 'wish', 'seen']) if (!Array.isArray(o[k])) o[k] = [];
+  for (const k of ['fixedDone', 'memo', 'csvMaps', 'tips', 'pcat']) if (!o[k] || typeof o[k] !== 'object' || Array.isArray(o[k])) o[k] = {};
+  if (!o.started && o.items.length) o.started = o.items.reduce((m, x) => x.date < m ? x.date : m, o.items[0].date);
+  o.items = o.items.filter(x => x && /^\d{4}-\d{2}-\d{2}$/.test(x.date)).map(x => ({ ...x, id: String(x.id || newId()), t: x.t === 'i' ? 'i' : 'e', amt: Math.abs(Number(x.amt)) || 0, cat: String(x.cat || 'その他') }));
+  return o;
+}
+// v1（kkb:*）からの引き継ぎ
+function fromV1(get) {
+  const o = blank(); let found = false;
+  const st = get('settings');
+  if (st && Array.isArray(st.exp)) { o.set.exp = st.exp; o.set.inc = st.inc || o.set.inc; found = true; }
+  for (const m of Object.keys(get.months || {})) { for (const x of get.months[m] || []) o.items.push(x); found = true; }
+  return found ? o : null;
+}
+function loadV1() {
+  const months = {}; let st = null;
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k === 'kkb:settings') st = JSON.parse(localStorage.getItem(k));
+      else if (k && /^kkb:m\d{4}-\d{2}$/.test(k)) months[k.slice(5)] = (JSON.parse(localStorage.getItem(k)) || {}).items || [];
+    }
+  } catch (_) {}
+  const g = n => n === 'settings' ? st : null; g.months = months;
+  return fromV1(g);
+}
+
+// ---------- 暗号化 ----------
+const b64 = u => { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+const ub64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function derive(pin, salt) {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 250000, hash: 'SHA-256' }, k, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+async function encrypt(key, salt, txt) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(txt));
+  return { salt: b64(salt), iv: b64(iv), ct: b64(new Uint8Array(ct)) };
+}
+async function decrypt(key, o) {
+  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: ub64(o.iv) }, key, ub64(o.ct));
+  return new TextDecoder().decode(pt);
+}
+
+// ---------- 保存 ----------
+let saveT = null, flushing = Promise.resolve();
+function save() { clearTimeout(saveT); saveT = setTimeout(flush, 250); }
+function flush() {
+  clearTimeout(saveT);
+  if (!D) return flushing;
+  const txt = JSON.stringify(D), key = KEY, salt = SALT;
+  flushing = flushing.then(async () => {
+    let ok;
+    if (key) { ok = LS.set('ms:enc', JSON.stringify(await encrypt(key, salt, txt))); if (ok) LS.del('ms:data'); }
+    else { ok = LS.set('ms:data', txt); if (ok) LS.del('ms:enc'); }
+    if (!ok) toast('この端末に保存できませんでした（空き容量を確認してください）');
+  }).catch(() => toast('保存に失敗しました'));
+  return flushing;
+}
+
+// ---------- 期間（月の開始日対応） ----------
+const sd = () => (D && D.set.sd) || 1;
+function per(m) {
+  const s = sd();
+  if (s === 1) return { from: m + '-01', to: m + '-' + pad(dim(m)) };
+  return { from: m + '-' + pad(s), to: shiftM(m, 1) + '-' + pad(s - 1) };
+}
+const periodOf = date => Number(date.slice(8)) >= sd() ? mk(date) : shiftM(mk(date), -1);
+const pDays = p => dnum(p.to) - dnum(p.from) + 1;
+const inP = (x, p) => x.date >= p.from && x.date <= p.to;
+
+// ---------- サンプル（記録が1件もない間だけ表示。保存しない） ----------
+const SAMPLE = (() => {
+  const out = []; let s = 11; const r = () => (s = s * 16807 % 2147483647) / 2147483647; const pick = a => a[Math.floor(r() * a.length)];
+  const T = today(), cm = mk(T);
+  for (let k = 0; k < 14; k++) {
+    const m = shiftM(cm, -k), last = k ? dim(m) : Number(T.slice(8));
+    const add = (d, t, cat, amt, pay, memo, src) => { if (d <= last) out.push({ id: 's' + m + out.length, t, cat, amt: Math.round(amt), date: m + '-' + pad(d), pay, memo, src }); };
+    add(25, 'i', '給与', 286000, '口座引落', '給与', 'fixed'); add(27, 'e', '住居', 88000, '口座引落', '家賃', 'fixed'); add(5, 'e', '保険', 9600, '口座引落', '医療保険', 'fixed');
+    add(12, 'e', '水道光熱', 11000 + r() * 5000, 'カード', '電気・ガス'); add(15, 'e', '通信', 8800, 'カード', 'スマホ（大手キャリア）', 'fixed'); add(20, 'e', '教育', 8000, '口座引落', '英会話');
+    add(3, 'e', '娯楽', 1490, 'カード', 'Netflix'); add(8, 'e', '娯楽', 980, 'カード', 'Spotify'); add(10, 'e', '娯楽', 1026, 'カード', 'Hulu');
+    for (let d = 1; d <= last; d++) {
+      if (r() < .78) add(d, 'e', '食費', 600 + r() * 3800, pick(['電子マネー', 'カード', '現金']), pick(['スーパー', 'コンビニ', 'パン屋', '八百屋', 'ランチ']));
+      if (r() < .15) add(d, 'e', '日用品', 400 + r() * 2600, '電子マネー', pick(['洗剤', 'ティッシュ', '100円ショップ']));
+      if (r() < .12) add(d, 'e', '交通', 300 + r() * 1800, '電子マネー', pick(['電車', 'バス', '駐車場']));
+      if (r() < .08) add(d, 'e', '娯楽', 1200 + r() * 4800, 'カード', pick(['映画', '本', 'カフェ']));
+      if (r() < .05) add(d, 'e', '交際', 3000 + r() * 5000, '現金', pick(['飲み会', 'お祝い']));
+      if (r() < .04) add(d, 'e', '衣服', 2000 + r() * 7000, 'カード', '服');
+    }
+  }
+  return out;
+})();
+const allItems = () => S.sample ? SAMPLE : D.items;
+const itemsIn = p => allItems().filter(x => inP(x, p));
+const sum = (a, t) => a.reduce((s, x) => s + (x.t === t ? x.amt : 0), 0);
+const budget = () => D.set.exp.reduce((s, c) => s + (c.b || 0), 0);
+
+// ---------- 自動分類 ----------
+function catOf(memo, t) {
+  const list = t === 'i' ? D.set.inc : D.set.exp.map(c => c.n);
+  const ok = c => c && list.includes(c) ? c : null;
+  const fb = t === 'i' ? (list.includes('その他') ? 'その他' : list[0]) : (list.includes('その他') ? 'その他' : list[0]);
+  if (!memo) return fb;
+  const n = norm(memo);
+  if (ok(D.memo[n])) return D.memo[n];
+  if (t === 'i') return fb;
+  const lower = toHalf(memo).toLowerCase();
+  for (const r of D.rules) if (r.k && lower.includes(toHalf(r.k).toLowerCase()) && ok(r.cat)) return r.cat;
+  for (const [re, c] of BUILTIN) if (re.test(toHalf(memo)) && ok(c)) return c;
+  return fb;
+}
+function learn(memo, cat) {
+  const n = norm(memo); if (!n) return;
+  D.memo[n] = cat;
+  const keys = Object.keys(D.memo); if (keys.length > 3000) delete D.memo[keys[0]];
+}
+
+// ---------- 固定費の自動入力 ----------
+function applyFixed() {
+  if (!D) return 0;
+  const T = today(), cm = mk(T); let n = 0;
+  for (const f of D.fixed) {
+    if (f.off) continue;
+    let m = f.from, g = 0;
+    while (m <= cm && g++ < 240) {
+      const date = m + '-' + pad(Math.min(f.day, dim(m))), key = f.id + '|' + m;
+      if (date <= T && !D.fixedDone[key]) {
+        D.fixedDone[key] = 1;
+        D.items.push({ id: newId(), t: f.t, amt: f.amt, cat: f.cat, date, pay: f.t === 'e' ? f.pay : '', memo: f.memo, ts: Date.now(), src: 'fixed', fid: f.id });
+        n++;
+      }
+      m = shiftM(m, 1);
+    }
+  }
+  if (n) { S.sample = false; save(); }
+  return n;
+}
+const planned = (f, p) => !f.off && (f.from <= mk(p.to) || p.to >= today());
+const fixedPlan = p => D.fixed.filter(f => f.t === 'e' && planned(f, p)).reduce((s, f) => s + f.amt, 0);
+
+// ---------- 期間の計算（予算・日割り・予測） ----------
+function calc(m) {
+  const p = per(m), a = itemsIn(p), T = today(), days = pDays(p);
+  const e = sum(a, 'e'), inc = sum(a, 'i'), B = budget();
+  const fixRec = a.filter(x => x.t === 'e' && x.src === 'fixed').reduce((s, x) => s + x.amt, 0);
+  const fixPart = Math.max(fixedPlan(p), fixRec);
+  const fixIncPlan = D.fixed.filter(f => f.t === 'i' && planned(f, p)).reduce((s, f) => s + f.amt, 0);
+  const demo = S.sample && !D.set.income && !fixIncPlan;
+  const income = D.set.income || fixIncPlan || (demo ? 286000 : 0);
+  const saving = demo ? 30000 : D.set.save;
+  const freeOn = income > 0, free = income - fixPart - saving;
+  const flexB = freeOn ? Math.max(0, free) : Math.max(0, B - fixPart), daily = flexB / days;
+  const varA = a.filter(x => x.t === 'e' && x.src !== 'fixed');
+  const isCur = T >= p.from && T <= p.to;
+  const elapsed = isCur ? dnum(T) - dnum(p.from) + 1 : (T > p.to ? days : 0);
+  const varSpent = varA.reduce((s, x) => s + x.amt, 0);
+  const spentToday = varA.filter(x => x.date === T).reduce((s, x) => s + x.amt, 0);
+  const before = varSpent - spentToday - varA.filter(x => x.date > T).reduce((s, x) => s + x.amt, 0);
+  let todayAvail = 0, carry = 0;
+  if (isCur) {
+    if (D.set.carry) { const first = a.length ? a.reduce((m, x) => x.date < m ? x.date : m, a[0].date) : T, st = !S.sample && first > p.from ? first : p.from, ed = Math.max(0, dnum(T) - dnum(st)); carry = daily * ed - before; todayAvail = daily + carry - spentToday; }
+    else { todayAvail = (flexB - before) / (days - elapsed + 1) - spentToday; }
+  }
+  const proj = elapsed >= 3 ? fixPart + varSpent / elapsed * days : null;
+  const byPay = {}; for (const x of varA) byPay[x.pay || '現金'] = (byPay[x.pay || '現金'] || 0) + x.amt;
+  return { p, a, e, inc, B, days, daily, flexB, fixPart, fixRec, isCur, elapsed, varSpent, todayAvail, carry, proj, income, saving, freeOn, free, byPay };
+}
+
+// ---------- 表示 ----------
+const itemRow = x => `<button class="it" data-id="${esc(x.id)}"><span class="ic" style="--c:${catColor(x)}">${esc(String(x.cat).slice(0, 1))}</span><span class="m"><b>${esc(x.memo || x.cat)}</b><small>${esc([x.cat, x.pay, SRC[x.src]].filter(Boolean).join(' · '))}</small></span><span class="num ${x.t === 'e' ? '' : 'inc'}">${x.t === 'e' ? '' : '+'}${yen(x.amt)}</span></button>`;
+const short = v => v >= 10000 ? (Math.round(v / 1000) / 10) + '万' : Math.round(v).toLocaleString('ja-JP');
+
+function renderHeader() {
+  const off = S.view === 'wish' || S.view === 'set';
+  $('#mnav').classList.toggle('off', off);
+  if (S.view === 'rep' && S.rmode === 'year') { $('#mon').textContent = S.cur.slice(0, 4) + '年'; $('#range').textContent = sd() === 1 ? '' : '月の開始日 ' + sd() + '日'; return; }
+  $('#mon').textContent = mlabel(S.cur);
+  const p = per(S.cur); $('#range').textContent = sd() === 1 ? '' : md(p.from) + '〜' + md(p.to);
+}
+
+const CC = ['#e8833a', '#3d8fd1', '#8a63d2', '#d65286', '#2a9d8f', '#c9a227', '#6c7a89', '#a0694b', '#55a630', '#c0392b', '#1f7a8c', '#9b59b6', '#7f8c8d'];
+function catColor(x) { if (x.t === 'i') return 'var(--sl)'; const i = D.set.exp.findIndex(c => c.n === x.cat); return CC[(i < 0 ? 12 : i) % CC.length]; }
+function renderHome() {
+  const c = calc(S.cur), T = today();
+  const lb = D.lastbk, old = !S.sample && D.items.length > 0 && (!lb || dnum(T) - dnum(lb) > 30);
+  const note = $('#homeNote');
+  note.hidden = !(S.sample || old);
+  note.className = 'note';
+  note.innerHTML = S.sample ? '<span class="pill">サンプル表示中</span><span class="lab">最初の記録で消えます</span>' : old ? '<span class="lab">' + (lb ? '30日以上バックアップしていません' : 'バックアップがまだありません') + '</span><button class="btn sm" id="gobk">保存する</button>' : '';
+  const total = c.freeOn ? c.free : c.B, used = c.freeOn ? c.varSpent : c.e, left = total - used;
+  const mark = c.freeOn ? c.daily * c.elapsed : c.fixRec + c.daily * c.elapsed;
+  $('#bigLab').textContent = c.freeOn ? (c.isCur ? '自由に使えるお金 残り' : '自由に使えるお金の残り') : '予算の残り';
+  $('#big').textContent = yen(left); $('#big').classList.toggle('neg', left < 0);
+  $('#fill').style.width = (total > 0 ? Math.min(100, used / total * 100) : (used ? 100 : 0)) + '%'; $('#fill').classList.toggle('over', used > total);
+  const pace = $('#pace'); pace.hidden = !c.isCur || total <= 0; pace.style.left = (total > 0 ? Math.min(100, mark / total * 100) : 0) + '%';
+  $('#hUse').innerHTML = `<b>${yen(used)}</b> / ${yen(total)}`;
+  const ahead = mark - used;
+  $('#hPace').innerHTML = !c.isCur ? '' : ahead >= 0 ? '<span class="pill good">ペース良好</span>' : `<span class="pill bad">目安を ${yen(-ahead)} 超過</span>`;
+  $('#eqWrap').innerHTML = c.freeOn
+    ? `<details class="eqd"><summary>内訳</summary><div class="eq"><span>手取り</span><span class="num">${yen(c.income)}</span><span>固定費</span><span class="num">−${yen(c.fixPart)}</span><span>先取り貯金</span><span class="num">−${yen(c.saving)}</span><span class="tot">自由に使えるお金</span><span class="num tot">${yen(c.free)}</span></div></details>`
+    : '<button class="setup" id="goFree">手取りを入れると「自由に使えるお金」を表示します<b>設定 ›</b></button>';
+  if (c.isCur) {
+    $('#t1L').textContent = '今日あと'; $('#t1V').textContent = yen(c.todayAvail); $('#t1V').className = 'v' + (c.todayAvail < 0 ? ' exp' : '');
+    $('#t1S').textContent = '1日 ' + yen(c.daily);
+    $('#t2L').textContent = '月末の見込み';
+    if (c.proj != null) { const rest = c.freeOn ? c.free - (c.proj - c.fixPart) : c.B - c.proj;
+      $('#t2V').textContent = (rest >= 0 ? '+' : '') + yen(rest); $('#t2V').className = 'v ' + (rest >= 0 ? 'good' : 'exp'); $('#t2S').textContent = rest >= 0 ? '残りそう' : '足りなくなりそう'; }
+    else { $('#t2V').textContent = '—'; $('#t2V').className = 'v'; $('#t2S').textContent = '3日目から表示'; }
+  } else {
+    $('#t1L').textContent = '収入'; $('#t1V').textContent = yen(c.inc); $('#t1V').className = 'v inc'; $('#t1S').textContent = '';
+    $('#t2L').textContent = '支出'; $('#t2V').textContent = yen(c.e); $('#t2V').className = 'v exp'; $('#t2S').textContent = '収支 ' + yen(c.inc - c.e);
+  }
+  const tl = renderTips(), ts = tl.reduce((t, x) => t + x.save, 0);
+  $('#homeTip').hidden = !tl.length;
+  $('#homeTip').innerHTML = tl.length ? `<span><b>見直し提案 ${tl.length}件</b><small><span class="good">年 最大${yen(Math.round(ts * 12 / 100) * 100)}</span> · ${esc(tl[0].title)}${tl.length > 1 ? ' ほか' : ''}</small></span><span class="r">›</span>` : '';
+  const pays = ['カード', '電子マネー', '現金', '口座引落'].filter(k => c.byPay[k]);
+  $('#payBk').innerHTML = pays.map(k => `<span class="pill">${esc(k)} <b class="num" style="color:var(--ink)">${yen(c.byPay[k])}</b></span>`).join('');
+  $('#preW').hidden = !D.presets.length;
+  $('#presets').innerHTML = D.presets.map(p => `<button data-pre="${esc(p.id)}">${esc(p.memo || p.cat)}<small>${p.amt ? yen(p.amt) : '金額を入力'}</small></button>`).join('');
+  const by = {}; for (const x of c.a) if (x.t === 'e') by[x.cat] = (by[x.cat] || 0) + x.amt;
+  const cats = [...D.set.exp.map(k => ({ n: k.n, b: k.b, v: by[k.n] || 0 })), ...Object.keys(by).filter(n => !D.set.exp.some(k => k.n === n)).map(n => ({ n, b: 0, v: by[n] }))].filter(k => k.v).sort((x, y) => y.v - x.v);
+  $('#catMore').hidden = cats.length <= 5; $('#catMore').textContent = S.catAll ? '閉じる' : 'すべて';
+  $('#cats').innerHTML = (S.catAll ? cats : cats.slice(0, 5)).map(k => { const w = k.b ? Math.min(100, k.v / k.b * 100) : 100, o = k.b && k.v > k.b;
+    return `<div class="crow"><span>${esc(k.n)}</span><div class="bar"><i class="${o ? 'over' : ''}" style="width:${w}%"></i></div><span class="v ${o ? 'exp' : ''}">${yen(k.v)}${k.b ? ` <small>/ ${yen(k.b)}</small>` : ''}</span></div>`; }).join('') || '<p class="empty">まだ支出がありません</p>';
+  const q = S.q.trim().toLowerCase();
+  const f = c.a.filter(x => !q || (x.memo || '').toLowerCase().includes(q) || x.cat.toLowerCase().includes(q)).sort((x, y) => y.date.localeCompare(x.date) || (y.ts || 0) - (x.ts || 0));
+  const g = {}; for (const x of f) (g[x.date] = g[x.date] || []).push(x);
+  $('#list').innerHTML = Object.keys(g).map(d => { const de = sum(g[d], 'e');
+    return `<div class="day"><span>${dlabel(d)}</span><span class="num">${de ? yen(de) : ''}</span></div>` + g[d].map(itemRow).join(''); }).join('')
+    || `<p class="empty">${q ? '見つかりません' : '右下の ＋ から記録しましょう'}</p>`;
+}
+
+function renderCal() {
+  const c = calc(S.cur), p = c.p, T = today(), start = dnum(p.from), end = dnum(p.to);
+  const by = {}; for (const x of c.a) if (x.t === 'e' && x.src !== 'fixed') by[x.date] = (by[x.date] || 0) + x.amt;
+  const fixBy = {}; for (const x of c.a) if (x.t === 'e' && x.src === 'fixed') fixBy[x.date] = (fixBy[x.date] || 0) + x.amt;
+  let h = ['日', '月', '火', '水', '木', '金', '土'].map((w, i) => `<div class="wd ${i === 0 ? 'su' : i === 6 ? 'sa' : ''}">${w}</div>`).join('');
+  for (let i = 0; i < wday(p.from); i++) h += '<div class="cd pad0"></div>';
+  let zero = 0, past = 0;
+  for (let n = start; n <= end; n++) {
+    const d = dstr(n), v = by[d] || 0, fu = d > T, r = c.daily ? v / c.daily : (v ? 1 : 0);
+    const lv = !v ? '' : r < .5 ? 'l1' : r <= 1 ? 'l2' : r < 2 ? 'l3' : 'l4';
+    if (!fu) { past++; if (!v) zero++; }
+    h += `<button class="cd ${lv} ${!v && !fu ? 'z' : ''} ${fu ? 'fu' : ''} ${d === T ? 'td' : ''} ${d === S.calSel ? 'sel' : ''}" data-d="${d}" aria-label="${dlabel(d)} 支出${yen(v + (fixBy[d] || 0))}"><span class="dn">${Number(d.slice(8))}</span><span class="dv">${fu ? '' : v ? short(v) : '0'}</span></button>`;
+  }
+  $('#cal').innerHTML = h;
+  $('#calKpi').innerHTML = `<div><span class="lab">支出ゼロの日</span><span class="num good">${zero}日</span></div><div><span class="lab">1日平均</span><span class="num">${yen(past ? c.varSpent / past : 0)}</span></div>`;
+  const sel = S.calSel && inP({ date: S.calSel }, p) ? S.calSel : null;
+  $('#calDayH').textContent = sel ? dlabel(sel) : '日付をタップ';
+  $('#calAdd').hidden = !sel;
+  $('#calList').innerHTML = sel ? (c.a.filter(x => x.date === sel).map(itemRow).join('') || '<p class="empty">この日の記録はありません</p>') : '';
+}
+
+function bars(rows) {
+  const mx = Math.max(1, ...rows.map(r => Math.max(r.i, r.e)));
+  return rows.map(r => `<div class="trow"><span>${esc(r.l)}</span><div class="bars"><i style="width:${r.i / mx * 100}%;background:var(--sl)"></i><i style="width:${r.e / mx * 100}%;background:var(--red)"></i></div><span class="v num"><span class="inc">${yen(r.i)}</span><br><span class="exp">${yen(r.e)}</span></span></div>`).join('');
+}
+const kpis = (ai, ae, li, le) => `<div><span class="lab">${li}</span><span class="num inc">${yen(ai)}</span></div><div><span class="lab">${le}</span><span class="num exp">${yen(ae)}</span></div><div><span class="lab">収支</span><span class="num ${ai - ae < 0 ? 'exp' : ''}">${yen(ai - ae)}</span></div><div><span class="lab">貯蓄率</span><span class="num">${ai ? Math.round((ai - ae) / ai * 100) + '%' : '—'}</span></div>`;
+
+function renderRep() {
+  $('#rm6').setAttribute('aria-pressed', S.rmode === '6m'); $('#rmY').setAttribute('aria-pressed', S.rmode === 'year');
+  $('#rep6').hidden = S.rmode !== '6m'; $('#repY').hidden = S.rmode !== 'year';
+  if (S.rmode === '6m') {
+    const ms = [...Array(6)].map((_, i) => shiftM(S.cur, i - 5));
+    const rows = ms.map(m => { const a = itemsIn(per(m)); return { l: Number(m.slice(5)) + '月', i: sum(a, 'i'), e: sum(a, 'e') }; });
+    $('#trendH').textContent = mlabel(ms[0]) + '〜' + mlabel(ms[5]);
+    $('#trend').innerHTML = bars(rows);
+    const used = rows.filter(r => r.i || r.e), n = used.length || 1;
+    $('#kpi').innerHTML = kpis(used.reduce((s, r) => s + r.i, 0) / n, used.reduce((s, r) => s + r.e, 0) / n, '平均収入', '平均支出');
+    const by = {}; for (const m of ms) for (const x of itemsIn(per(m))) if (x.t === 'e') by[x.cat] = (by[x.cat] || 0) + x.amt;
+    const list = Object.entries(by).map(([k, v]) => [k, v / n]).sort((a, b) => b[1] - a[1]), am = Math.max(1, ...list.map(x => x[1]));
+    $('#avg').innerHTML = list.map(([k, v]) => { const b = (D.set.exp.find(c => c.n === k) || {}).b || 0;
+      return `<div class="crow"><span>${esc(k)}</span><div class="bar"><i class="${b && v > b ? 'over' : ''}" style="width:${v / am * 100}%"></i></div><span class="v num">${yen(v)} <small>/ ${b ? yen(b) : '—'}</small></span></div>`; }).join('') || '<p class="empty">記録がありません</p>';
+  } else {
+    const Y = S.cur.slice(0, 4), PY = String(Y - 1);
+    const yr = y => { const from = per(y + '-01').from, to = per(y + '-12').to; return allItems().filter(x => x.date >= from && x.date <= to); };
+    const a = yr(Y), pa = yr(PY);
+    $('#ykpi').innerHTML = kpis(sum(a, 'i'), sum(a, 'e'), Y + '年の収入', Y + '年の支出');
+    $('#ytrend').innerHTML = bars([...Array(12)].map((_, i) => { const m = Y + '-' + pad(i + 1), b = itemsIn(per(m)); return { l: (i + 1) + '月', i: sum(b, 'i'), e: sum(b, 'e') }; }));
+    const cy = {}, cp = {}; for (const x of a) if (x.t === 'e') cy[x.cat] = (cy[x.cat] || 0) + x.amt; for (const x of pa) if (x.t === 'e') cp[x.cat] = (cp[x.cat] || 0) + x.amt;
+    const keys = [...new Set([...Object.keys(cy), ...Object.keys(cp)])].sort((x, y) => (cy[y] || 0) - (cy[x] || 0));
+    $('#ycat').innerHTML = `<thead><tr><th>カテゴリ</th><th>${Y}年</th><th>${PY}年</th><th>増減</th></tr></thead><tbody>` + keys.map(k => { const d = (cy[k] || 0) - (cp[k] || 0);
+      return `<tr><td>${esc(k)}</td><td class="num">${yen(cy[k] || 0)}</td><td class="num">${cp[k] ? yen(cp[k]) : '—'}</td><td class="num ${d > 0 ? 'exp' : 'inc'}">${cp[k] ? (d > 0 ? '+' : '') + yen(d) : '—'}</td></tr>`; }).join('') + '</tbody>';
+    if (!keys.length) $('#ycat').innerHTML = '<tbody><tr><td>記録がありません</td></tr></tbody>';
+  }
+  renderSubs();
+  renderTips();
+}
+
+function detectSubs() {
+  const from = shiftM(mk(today()), -11) + '-01', g = {};
+  for (const x of allItems()) {
+    if (x.t !== 'e' || x.date < from || !x.memo) continue;
+    const k = norm(x.memo); if (!k) continue;
+    (g[k] = g[k] || []).push(x);
+  }
+  const out = [];
+  for (const k in g) {
+    const a = g[k], months = new Set(a.map(x => mk(x.date))), med = median(a.map(x => x.amt));
+    const steady = a.filter(x => Math.abs(x.amt - med) <= med * .15);
+    const fixed = a.some(x => x.src === 'fixed');
+    if (fixed || new Set(steady.map(x => mk(x.date))).size >= 3) {
+      const last = a.reduce((m, x) => x.date > m.date ? x : m, a[0]);
+      out.push({ name: last.memo, cat: last.cat, amt: med, yearly: med * 12, n: months.size, last: last.date, pay: last.pay, fixed: fixed || (!S.sample && D.fixed.some(f => norm(f.memo) === k)) });
+    }
+  }
+  for (const f of S.sample ? [] : D.fixed) if (!f.off && f.t === 'e' && !out.some(o => norm(o.name) === norm(f.memo))) out.push({ name: f.memo, cat: f.cat, amt: f.amt, yearly: f.amt * 12, n: 0, last: null, fixed: true });
+  return out.sort((a, b) => b.yearly - a.yearly);
+}
+function renderSubs() {
+  const s = detectSubs(), tot = s.reduce((t, x) => t + x.yearly, 0);
+  $('#subs').innerHTML = s.length ? `<p class="p">年間 <b class="num exp" style="font-size:17px">${yen(tot)}</b></p>` + s.map((x, i) => `<div class="sub"><span><b>${esc(x.name)}</b><small>月 ${yen(x.amt)} · ${esc(x.cat)}</small></span><span class="r"><span class="num">年 ${yen(x.yearly)}</span>${x.fixed ? '<small>固定費</small>' : `<br><button class="btn sm" data-sub="${i}">固定費に登録</button>`}</span></div>`).join('')
+    : '<p class="empty">見つかっていません</p>';
+  $('#subs').dataset.json = JSON.stringify(s);
+}
+
+// ---------- 見直し提案（相場はアプリ内蔵の目安。ネットには接続しない） ----------
+// 内蔵の相場（月1回 market.json で上書きされる。改修時は MKT_BUILT と一緒に更新する）
+let MKT_ASOF = '2026年12月';
+const MOBILE = /docomo|ドコモ|(^|[^a-z])au([^a-z]|$)|kddi|ソフトバンク|softbank|楽天モバイル|ahamo|povo|linemo|uq|ワイモバイル|y!mobile|mineo|iij|スマホ|携帯/i;
+const NET = /光回線|ひかり|フレッツ|nuro|プロバイダ|インターネット|ネット回線|wi-?fi|ホームルーター|[ァ-ヶa-z]光/i;
+const ELEC = /電気|電力|でんき/i, GAS = /ガス/i, WATER = /水道/i;
+const MKT = [
+  { id: 'mobile', name: 'スマホ代', test: m => MOBILE.test(m) && !NET.test(m) && !/光熱|電気|でんき|ガス/.test(m), line: true, good: 3000, over: 5000,
+    ref: '大手キャリアの通信・通話料は平均 約¥4,400、サブブランド・格安SIMなら¥1,000〜3,000台（1回線あたり）',
+    tip: '使っているデータ量に合ったプランか確認し、サブブランドや格安SIMへの乗り換えも比べてみましょう。端末代の分割が含まれる場合は、その分を除いて考えてください。' },
+  { id: 'net', name: 'ネット回線', test: m => NET.test(m) && !/光熱/.test(m), good: 5000, over: 6500,
+    ref: '光回線の相場はマンション 約¥4,400、戸建て 約¥5,500',
+    tip: 'スマホとのセット割、契約期間が終わった後の乗り換え、使っていないオプションの解約を確認しましょう。' },
+  { id: 'eg', name: '電気・ガス代', test: m => ELEC.test(m) && GAS.test(m) && !/ガソリン/.test(m), hh: [9800, 15100, 17000, 18600], rate: 1.25,
+    ref: '家計調査をもとにした月平均の目安', tip: '電気とガスのセット割や会社の切り替え、契約アンペアの見直しで下がることがあります。' },
+  { id: 'elec', name: '電気代', test: m => ELEC.test(m) && !GAS.test(m), hh: [6500, 10500, 12000, 13500], rate: 1.25,
+    ref: '家計調査をもとにした月平均の目安', tip: '電力会社・料金プランの比較、契約アンペアの見直し、古いエアコンや冷蔵庫の買い替えで下がることがあります。' },
+  { id: 'gas', name: 'ガス代', test: m => GAS.test(m) && !ELEC.test(m) && !/ガソリン|ガススタ/.test(m), hh: [3300, 4600, 5000, 5100], rate: 1.3,
+    ref: '家計調査をもとにした月平均の目安', tip: 'ガス会社の切り替えや電気とのセット割、給湯温度を下げる、シャワーの時間を短くするなどが効果的です。' },
+  { id: 'water', name: '水道代', test: m => WATER.test(m), hh: [2300, 4300, 5400, 6100], rate: 1.3,
+    ref: '家計調査をもとにした月平均の目安（2か月ごとの請求は月額に換算）', tip: '節水シャワーヘッドや食洗機の利用、水漏れがないかの確認で下がることがあります。' },
+  { id: 'ins', name: '保険料', test: (m, c) => c === '保険' || /保険|生命|損保|共済/.test(m), hh: [15000, 31000, 31000, 31000], rate: 1.2,
+    ref: '生命保険の払込額は世帯平均 年約37万円（月約3.1万円）',
+    tip: '保障の重なり、子どもの独立など状況の変化、公的保障（高額療養費制度など）でまかなえる分がないか確認しましょう。' }
+];
+const VIDEO = /netflix|hulu|u-next|disney|dazn|abema|lemino|fod|prime\s*video|dアニメ|wowow|telasa/i;
+const MUSIC = /spotify|apple\s*music|youtube\s*music|line\s*music|amazon\s*music|awa([^a-z]|$)/i;
+const CONV = /セブン|ローソン|ファミリーマート|ファミマ|ミニストップ|デイリーヤマザキ|newdays|ニューデイズ|コンビニ/i;
+const FEE = /手数料|atm|振込料|払込料|延滞|リボ/i;
+// ---------- 相場データの月1回更新 ----------
+// アプリの置き場所（同じサイト）にある公開ファイル market.json を受け取るだけ。家計の記録は一切送らない。
+// 受け取った値は形と範囲を確かめてから使い、だめなら内蔵の値のまま。
+const MKT_BUILT = '2026-12-07';
+const MKT_NUM = { good: [0, 100000], over: [0, 100000], rate: [1, 3] };
+function applyMarket(o) {
+  if (!o || o.v !== 1 || typeof o.asOf !== 'string' || typeof o.updated !== 'string' || o.updated < MKT_BUILT || !o.items || typeof o.items !== 'object') return false;
+  let n = 0;
+  for (const k of MKT) {
+    const x = o.items[k.id]; if (!x || typeof x !== 'object') continue;
+    for (const [f, [lo, hi]] of Object.entries(MKT_NUM)) if (f in k && typeof x[f] === 'number' && x[f] >= lo && x[f] <= hi) k[f] = x[f];
+    if (k.hh && Array.isArray(x.hh) && x.hh.length === 4 && x.hh.every(v => typeof v === 'number' && v > 0 && v < 200000)) k.hh = x.hh.slice();
+    for (const f of ['ref', 'tip']) if (typeof x[f] === 'string' && x[f].length <= 300) k[f] = x[f];
+    n++;
+  }
+  if (n) MKT_ASOF = o.asOf.slice(0, 20);
+  return n > 0;
+}
+try { applyMarket(JSON.parse(LS.get('ms:mkt') || 'null')); } catch (_) {}
+const mktOn = () => LS.get('ms:mktOff') !== '1';
+async function updateMarket(force) {
+  const T = today(), ym = T.slice(0, 7);
+  if (!force && (!mktOn() || LS.get('ms:mktOk') === ym || LS.get('ms:mktTry') === T)) return null;
+  if (location.protocol !== 'https:' && location.hostname !== 'localhost') return 'local';
+  if (!navigator.onLine) return 'offline';
+  LS.set('ms:mktTry', T);
+  try {
+    const r = await fetch('market.json?m=' + ym, { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' });
+    if (!r.ok) return 'error';
+    const txt = await r.text(); if (txt.length > 50000) return 'error';
+    const o = JSON.parse(txt);
+    LS.set('ms:mktOk', ym); LS.set('ms:mktAt', T);
+    if (!applyMarket(o)) return 'same';
+    LS.set('ms:mkt', txt);
+    if (D) render();
+    return 'ok';
+  } catch (_) { return 'error'; }
+}
+const midx = m => { const [y, mo] = m.split('-').map(Number); return y * 12 + mo; };
+
+// 固定費の登録があればその金額、なければ過去12か月の実績から月平均
+function monthlyOf(test) {
+  const fx = S.sample ? [] : D.fixed.filter(f => !f.off && f.t === 'e' && test(toHalf(f.memo || ''), f.cat));
+  if (fx.length) return { amt: fx.reduce((s, f) => s + f.amt, 0), fids: fx.map(f => f.id) };
+  const cm = periodOf(today()), from = per(shiftM(cm, -12)).from, to = per(cm).to;
+  const a = allItems().filter(x => x.t === 'e' && x.date >= from && x.date <= to && test(toHalf(x.memo || ''), x.cat));
+  if (!a.length) return null;
+  const ms = [...new Set(a.map(x => periodOf(x.date)))].sort();
+  const gaps = ms.slice(1).map((m, i) => midx(m) - midx(ms[i])), g = gaps.length ? Math.max(1, median(gaps)) : 1;
+  return { amt: a.reduce((s, x) => s + x.amt, 0) / (midx(ms[ms.length - 1]) - midx(ms[0]) + g), fids: [] };
+}
+const tipState = () => S.sample ? (S.tipsS = S.tipsS || {}) : D.tips;
+const tipShown = id => { const s = tipState()[id]; return !s || (s.st !== 'yes' && dnum(today()) - dnum(s.at) >= 365); };
+
+function buildTips() {
+  const out = [], hh = D.set.hh, lines = D.set.lines || 1, used = new Set();
+  for (const k of MKT) {
+    if (k.hh && !hh) continue;
+    const r = monthlyOf(k.test); if (!r) continue;
+    const per1 = k.line ? r.amt / lines : r.amt, good = k.hh ? k.hh[Math.min(4, hh) - 1] : k.good;
+    const over = k.hh ? good * k.rate : k.over;
+    if (per1 <= over) continue;
+    const saveM = (per1 - good) * (k.line ? lines : 1);
+    out.push({ id: 'mkt:' + k.id, kind: 'mkt', title: k.name, now: r.amt, nowL: k.line && lines > 1 ? `（${lines}回線・1回線 ${yen(per1)}）` : '',
+      ref: k.ref + (k.hh ? `（${hh >= 4 ? '4人以上' : hh + '人'}世帯 約${yen(good)}）` : ''), good: good * (k.line ? lines : 1), save: saveM, tip: k.tip, fids: r.fids });
+  }
+  // 同じジャンルのサブスクの重なり
+  const subs = detectSubs();
+  for (const [id, re, name] of [['dup:video', VIDEO, '動画配信'], ['dup:music', MUSIC, '音楽配信']]) {
+    const a = subs.filter(s => re.test(toHalf(s.name))); if (a.length < 2) continue;
+    const keep = Math.max(...a.map(s => s.amt)), tot = a.reduce((s, x) => s + x.amt, 0);
+    out.push({ id, kind: 'own', title: name + 'サブスクが' + a.length + '件', now: tot, ref: a.map(s => s.name + ' ' + yen(s.amt)).join('・'), good: keep, save: tot - keep,
+      tip: '見ていない・聴いていないサービスは解約し、見たい作品があるときだけ1か月契約する方法もあります。', fids: [] });
+  }
+  // 自分の支出の傾向（締まった月だけで判定）
+  const cm = periodOf(today()), past = [1, 2, 3, 4, 5].map(k => shiftM(cm, -k)), pa = past.map(m => itemsIn(per(m)).filter(x => x.t === 'e'));
+  const started = S.sample ? '' : (D.started || '');
+  const full = pa.map((a, i) => !started || per(past[i]).from >= started);
+  if (full[0] && full[1]) {
+    for (const c of D.set.exp) {
+      if (!c.b || ['住居', '保険'].includes(c.n)) continue;
+      const v = [0, 1].map(i => pa[i].filter(x => x.cat === c.n).reduce((s, x) => s + x.amt, 0));
+      if (v.every(x => x > c.b * 1.1)) {
+        const avg = (v[0] + v[1]) / 2;
+        out.push({ id: 'over:' + c.n, kind: 'own', title: c.n + 'が2か月続けて予算オーバー', now: avg, ref: '予算 ' + yen(c.b) + '／月', good: c.b, save: avg - c.b,
+          tip: '明細で多かったお店や日を確認しましょう。ワンタップ記録や保留リストで「その場の判断」を減らすのも効果的です。予算が実態に合っていない場合は予算の見直しも。', fids: [] });
+        used.add(c.n);
+      }
+    }
+    const cv = [0, 1].map(i => pa[i].filter(x => CONV.test(toHalf(x.memo || ''))));
+    const cn = (cv[0].length + cv[1].length) / 2, ct = (cv[0].concat(cv[1])).reduce((s, x) => s + x.amt, 0) / 2;
+    if (cn >= 12 && ct >= 5000)
+      out.push({ id: 'conv', kind: 'own', title: 'コンビニが月' + Math.round(cn) + '回', now: ct, ref: '直近2か月の平均', good: ct / 2, save: ct / 2,
+        tip: '回数を半分にするだけで、この金額が浮きます。飲み物やおやつはスーパーでまとめ買いするのがおすすめです。', fids: [] });
+  }
+  if (full[0] && full[1] && full[2]) {
+    const fe = [0, 1, 2].flatMap(i => pa[i].filter(x => FEE.test(toHalf(x.memo || '')))), ft = fe.reduce((s, x) => s + x.amt, 0) / 3;
+    if (ft >= 300)
+      out.push({ id: 'fee', kind: 'own', title: '手数料・リボの支払い', now: ft, ref: '直近3か月の平均（' + fe.length + '件）', good: 0, save: ft,
+        tip: 'ATMは手数料無料の時間帯・銀行を使い、振込は無料回数のあるネット銀行へ。リボ払い・分割払いは金利が高いので、一括払いへの変更や繰り上げ返済を検討しましょう。', fids: [] });
+  }
+  if (full.every(Boolean)) {
+    for (const c of D.set.exp) {
+      if (used.has(c.n) || ['住居', '保険', '医療', '教育'].includes(c.n)) continue;
+      const v = pa.slice(0, 4).map(a => a.filter(x => x.cat === c.n && x.src !== 'fixed').reduce((s, x) => s + x.amt, 0));
+      const base = (v[1] + v[2] + v[3]) / 3, diff = v[0] - base;
+      if (base > 0 && diff >= 5000 && v[0] >= base * 1.3)
+        out.push({ id: 'up:' + c.n, kind: 'own', title: c.n + 'が増えています', now: v[0], ref: 'その前3か月の平均 ' + yen(base), good: base, save: diff,
+          tip: '先月だけの特別な出費なら問題ありません。続くようなら、何が増えたかを明細で確認しましょう。', fids: [] });
+    }
+  }
+  return out.filter(t => t.save >= 300).sort((a, b) => b.save - a.save);
+}
+
+function renderTips() {
+  const all = buildTips(), st = tipState(), list = all.filter(t => tipShown(t.id));
+  const act = Object.entries(st).filter(([, s]) => s.st === 'yes');
+  const got = Object.values(st).filter(s => s.st === 'done' && s.got > 0).reduce((t, s) => t + s.got, 0);
+  $('#tipsCard').hidden = !list.length && !act.length && !got && !!D.set.hh;
+  let h = got ? `<p class="p">見直しの効果 <b class="num good" style="font-size:17px">年 ${yen(got * 12)}</b></p>` : '';
+  h += list.map(t => `<div class="tip"><div class="th"><b>${esc(t.title)}</b><span class="pill good">年 約${yen(Math.round(t.save * 12 / 100) * 100)}</span></div>
+    <div class="tn"><span>今 <b class="num">${yen(t.now)}</b>/月${esc(t.nowL || '')}</span><span>目安 <b class="num">${yen(t.good)}</b>/月</span></div>
+    <p class="ts">${esc(t.ref)}</p><details class="tipd"><summary>見直しのポイント</summary><p>${esc(t.tip)}</p></details>
+    <div class="acts"><button class="btn sm pri" data-ty="${esc(t.id)}">取り組む</button><button class="btn sm" data-tn="${esc(t.id)}">提案しない</button></div></div>`).join('');
+  if (!list.length) h += '<p class="empty">今のところ提案はありません</p>';
+  if (act.length) h += '<h2 style="margin-top:14px">取り組み中</h2>' + act.map(([id, s]) => `<div class="tip"><div class="th"><b>${esc(s.title)}</b><small class="lab">${md(s.at)}から</small></div>
+    <div class="acts"><input class="inp r num" inputmode="numeric" data-tv="${esc(id)}" placeholder="見直し後の月額（任意）" aria-label="見直し後の月額" style="flex:1;min-width:0;height:34px"><button class="btn sm pri" data-td="${esc(id)}">見直した</button><button class="btn sm" data-tc="${esc(id)}">やめる</button></div></div>`).join('');
+  h += `<p class="ts" style="margin-top:12px">「提案しない」を選ぶと、その提案は1年間表示しません。相場は${MKT_ASOF}時点の目安です。${D.set.hh ? '' : '<br><button class="lnk" id="goHh">世帯人数を設定すると、光熱費・保険も相場と比べます ›</button>'}</p>`;
+  $('#tips').innerHTML = h;
+  $('#tips').dataset.json = JSON.stringify(all);
+  return list;
+}
+
+function renderWish() {
+  const now = Date.now(), H = 72 * 3.6e6;
+  $('#saved').textContent = yen(D.wish.filter(w => w.st === 'skip').reduce((s, w) => s + w.amt, 0));
+  const wait = D.wish.filter(w => w.st === 'wait').sort((a, b) => a.at - b.at), done = D.wish.filter(w => w.st !== 'wait').sort((a, b) => (b.dec || 0) - (a.dec || 0)).slice(0, 30);
+  $('#wList').innerHTML = (wait.length ? '<h2>考え中</h2>' : '') + wait.map(w => { const left = H - (now - w.at), ready = left <= 0;
+    return `<div class="wish"><span><b>${esc(w.name)}</b><small>${ready ? 'まだ欲しいですか？' : 'あと ' + Math.ceil(left / 3.6e6) + ' 時間'}</small></span><span class="num">${yen(w.amt)}</span>
+      <div class="clock"><i style="width:${Math.min(100, (now - w.at) / H * 100)}%"></i></div>
+      <div class="acts"><button class="btn sm" data-ws="${esc(w.id)}">見送る</button><button class="btn sm ${ready ? 'pri' : ''}" data-wb="${esc(w.id)}">${ready ? '買う' : '待たずに買う'}</button><button class="x" data-wd="${esc(w.id)}" aria-label="削除" style="margin-left:auto">×</button></div></div>`; }).join('')
+    + (done.length ? '<h2>決めたもの</h2>' + done.map(w => `<div class="wish"><span><b>${esc(w.name)}</b><small>${w.st === 'skip' ? '見送り' : '購入'}${w.dec ? ' · ' + md(dateOf(w.dec)) : ''}</small></span><span class="num ${w.st === 'skip' ? 'inc' : ''}">${yen(w.amt)}</span></div>`).join('') : '')
+    || '<p class="empty">買う前に、まずここへ</p>';
+}
+const dateOf = ts => { const d = new Date(ts); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
+
+function catOpts(t, sel) { return (t === 'i' ? D.set.inc : D.set.exp.map(c => c.n)).map(n => `<option${n === sel ? ' selected' : ''}>${esc(n)}</option>`).join(''); }
+function renderSet() {
+  freeSet();
+  $('#sd').value = String(sd()); $('#carry').checked = !!D.set.carry; $('#lMin').value = String(D.set.lockMin ?? 1);
+  $('#bsum').textContent = '合計 ' + yen(budget());
+  $('#ecats').innerHTML = D.set.exp.map((c, i) => `<div class="srow"><span>${esc(c.n)}</span><input class="inp r num" inputmode="numeric" data-b="${i}" value="${c.b || ''}" aria-label="${esc(c.n)}の予算"><button class="x" data-dc="${i}" aria-label="${esc(c.n)}を削除">×</button></div>`).join('');
+  $('#icats').innerHTML = D.set.inc.map((c, i) => `<button data-di="${i}" aria-label="${esc(c)}を削除">${esc(c)} ×</button>`).join('');
+  $('#fsum').textContent = D.fixed.length ? D.fixed.length + '件' : '';
+  $('#flist').innerHTML = D.fixed.map(f => `<div class="fr"><span>${esc(f.memo || f.cat)}<small>毎月${f.day >= 31 ? '末日' : f.day + '日'} · ${esc(f.cat)}${f.off ? ' · 停止中' : ''}</small></span><span class="num ${f.t === 'i' ? 'inc' : ''}">${yen(f.amt)}</span><span><button class="btn sm" data-fo="${esc(f.id)}">${f.off ? '再開' : '停止'}</button><button class="x" data-fd="${esc(f.id)}" aria-label="削除">×</button></span></div>`).join('') || '<p class="p">まだありません</p>';
+  if (!$('#fCat').options.length || $('#fCat').dataset.t !== $('#fT').value) { $('#fCat').innerHTML = catOpts($('#fT').value); $('#fCat').dataset.t = $('#fT').value; }
+  $('#psum').textContent = D.presets.length ? D.presets.length + '件' : '';
+  $('#plist').innerHTML = D.presets.map(p => `<div class="fr"><span>${esc(p.memo || p.cat)}<small>${esc(p.cat)}${p.pay ? '・' + esc(p.pay) : ''}</small></span><span class="num">${p.amt ? yen(p.amt) : '金額入力'}</span><button class="x" data-pd="${esc(p.id)}" aria-label="削除">×</button></div>`).join('') || '<p class="p">まだありません</p>';
+  $('#rlist').innerHTML = D.rules.map((r, i) => `<div class="fr"><span>「${esc(r.k)}」を含む</span><span>→ ${esc(r.cat)}</span><button class="x" data-rd="${i}" aria-label="削除">×</button></div>`).join('');
+  $('#rC').innerHTML = catOpts('e'); $('#learnN').textContent = '店 ' + Object.keys(D.memo).length + '件・品目 ' + Object.keys(D.pcat).length;
+  $('#lsum').textContent = KEY ? 'オン' : 'オフ'; $('#lSet').hidden = !!KEY; $('#lChg').hidden = $('#lDel').hidden = !KEY;
+  $('#lastbk').textContent = D.lastbk ? md(D.lastbk) : '未保存';
+  $('#bkEncNote').textContent = KEY ? 'バックアップは同じパスコードで暗号化されます' : '「ファイル」の「このiPhone内」への保存がおすすめです';
+  $('#where').textContent = '記録はこのiPhone内だけに保存され、外部へは送信されません。' + (PERSIST ? '' : 'ホーム画面に追加して使ってください。');
+  $('#sHh').value = String(D.set.hh || 0); $('#sLines').value = String(D.set.lines || 1);
+  const no = Object.entries(D.tips).filter(([, s]) => s.st === 'no' && dnum(today()) - dnum(s.at) < 365);
+  $('#tsum').textContent = no.length ? '非表示 ' + no.length + '件' : '';
+  $('#tipsOff').innerHTML = no.map(([id, s]) => `<div class="fr"><span>${esc(s.title)}<small>${(d => d.slice(0, 4) + "/" + md(d))(dstr(dnum(s.at) + 365))}まで非表示</small></span><span></span><button class="btn sm" data-tr="${esc(id)}">戻す</button></div>`).join('') || '<p class="p">非表示にした提案はありません</p>';
+  $('#mktAuto').checked = mktOn(); const ma = LS.get('ms:mktAt');
+  $('#mktInfo').textContent = '相場データ：' + MKT_ASOF + '時点' + (ma ? '（最終確認 ' + md(ma) + '）' : '（アプリ内蔵）');
+  $('#ver').textContent = VER;
+}
+
+function render() {
+  if (!D) return;
+  for (const v of ['home', 'cal', 'rep', 'wish', 'set']) $('#v-' + v).hidden = S.view !== v;
+  document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-current', b.dataset.v === S.view ? 'page' : 'false'));
+  $('#fab').hidden = S.view === 'set' || S.view === 'wish';
+  renderHeader();
+  ({ home: renderHome, cal: renderCal, rep: renderRep, wish: renderWish, set: renderSet })[S.view]();
+}
+
+// ---------- トースト ----------
+let tt, undoFn = null;
+function toast(msg, undo, label) {
+  $('#tmsg').textContent = msg; undoFn = undo || null; $('#tact').hidden = !undo; $('#tact').textContent = label || '元に戻す';
+  $('#toast').hidden = false; clearTimeout(tt); tt = setTimeout(() => { $('#toast').hidden = true; undoFn = null; }, 5000);
+}
+$('#tact').addEventListener('click', () => { const f = undoFn; $('#toast').hidden = true; undoFn = null; if (f) f(); });
+
+// ---------- 記録の追加・編集 ----------
+function startReal() { S.sample = false; if (!D.started) D.started = today(); }
+function upsert(x) { const i = D.items.findIndex(y => y.id === x.id); if (i >= 0) D.items[i] = x; else D.items.push(x); }
+function removeIds(ids) { const s = new Set(ids); D.items = D.items.filter(y => !s.has(y.id)); }
+function quickAdd(p) {
+  startReal();
+  const x = { id: newId(), t: p.t, amt: p.amt, cat: p.cat, date: today(), pay: p.t === 'e' ? p.pay || '' : '', memo: p.memo || '', ts: Date.now() };
+  D.items.push(x); save(); S.cur = periodOf(x.date); render();
+  toast('記録しました：' + (x.memo || x.cat) + ' ' + yen(x.amt), () => { removeIds([x.id]); save(); render(); });
+}
+
+const F = { t: 'e', cat: null, edit: null, touched: false, after: null, splits: [] };
+function fRest() { return digits($('#famt').value) - F.splits.reduce((s, x) => s + (x.amt || 0), 0); }
+function fRestText() { const p = $('#fSRest'); if (!p) return; const r = fRest(); p.hidden = !F.splits.length; p.className = 'rsum' + (r < 0 ? ' exp' : ''); p.textContent = r < 0 ? '分けた金額が合計を ' + yen(-r) + ' 超えています' : '残り ' + yen(r) + ' は「' + F.cat + '」'; }
+function renderFSplit() {
+  $('#fSplitW').hidden = F.t !== 'e';
+  $('#fSplit').innerHTML = F.splits.map((s, j) => `<div class="rsr"><select class="inp" data-fsc="${j}" aria-label="分けるカテゴリ">${catOpts('e', s.cat)}</select><input class="inp r num" data-fsa="${j}" value="${s.amt ? s.amt.toLocaleString('ja-JP') : ''}" placeholder="金額" inputmode="numeric" aria-label="金額"><button type="button" class="x" data-fsx="${j}" aria-label="削除">×</button></div>`).join('');
+  fRestText();
+}
+function fillCats() {
+  const list = F.t === 'e' ? D.set.exp.map(c => c.n) : D.set.inc;
+  if (!list.includes(F.cat)) F.cat = list[0];
+  $('#fcat').className = 'chips ' + F.t;
+  $('#fcat').innerHTML = list.map(n => `<button type="button" data-c="${esc(n)}" aria-pressed="${n === F.cat}">${esc(n)}</button>`).join('');
+  $('#tE').setAttribute('aria-pressed', F.t === 'e'); $('#tI').setAttribute('aria-pressed', F.t === 'i');
+  $('#payw').style.visibility = F.t === 'e' ? 'visible' : 'hidden';
+  renderFSplit();
+}
+$('#fpay').innerHTML = PAY.map(p => `<option>${p}</option>`).join('');
+function openForm(x, opts = {}) {
+  const real = x && x.id && !String(x.id).startsWith('s') && D.items.some(y => y.id === x.id) ? x : null;
+  F.edit = real; F.splits = []; F.t = x ? x.t || 'e' : 'e'; F.cat = x ? x.cat : null; F.touched = !!(x && x.cat); F.after = opts.after || null;
+  $('#fh').textContent = real ? '記録を編集' : '記録する';
+  const T = today(), p = per(S.cur);
+  $('#famt').value = x && x.amt ? Number(x.amt).toLocaleString('ja-JP') : ''; $('#fmemo').value = x ? x.memo || '' : '';
+  $('#fpay').value = x && x.pay && PAY.includes(x.pay) ? x.pay : (LS.get('ms:pay') || '電子マネー');
+  $('#fdate').value = x && x.date ? x.date : (T >= p.from && T <= p.to ? T : (T > p.to ? p.to : p.from));
+  $('#fdel').hidden = !real; $('#fOpts').hidden = !!real; $('#fPre').checked = false; $('#fFix').checked = false;
+  $('#ferr').textContent = ''; $('#toast').hidden = true; fillCats(); $('#scrim').hidden = false;
+  if (!x || !x.amt) setTimeout(() => $('#famt').focus(), 60);
+}
+const closeForm = () => { $('#scrim').hidden = true; };
+$('#tE').addEventListener('click', () => { F.t = 'e'; fillCats(); });
+$('#tI').addEventListener('click', () => { F.t = 'i'; fillCats(); });
+$('#fcat').addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (b) { F.cat = b.dataset.c; F.touched = true; fillCats(); } });
+$('#fmemo').addEventListener('change', () => { if (!F.touched && !F.edit) { F.cat = catOf($('#fmemo').value, F.t); fillCats(); } });
+$('#fcancel').addEventListener('click', closeForm);
+$('#scrim').addEventListener('click', e => { if (e.target.id === 'scrim') closeForm(); });
+$('#famt').addEventListener('input', e => { const v = toHalf(e.target.value).replace(/[^\d]/g, ''); e.target.value = v ? Number(v).toLocaleString('ja-JP') : ''; fRestText(); });
+$('#fSAdd').addEventListener('click', () => { const used = new Set([F.cat, ...F.splits.map(s => s.cat)]); F.splits.push({ cat: D.set.exp.map(x => x.n).find(n => !used.has(n)) || F.cat, amt: 0 }); renderFSplit(); const a = document.querySelectorAll('[data-fsa]'); a[a.length - 1]?.focus(); });
+$('#fSplit').addEventListener('click', e => { const b = e.target.closest('[data-fsx]'); if (b) { F.splits.splice(+b.dataset.fsx, 1); renderFSplit(); } });
+$('#fSplit').addEventListener('change', e => { if (e.target.dataset.fsc != null) F.splits[+e.target.dataset.fsc].cat = e.target.value; });
+$('#fSplit').addEventListener('input', e => { if (e.target.dataset.fsa == null) return; const v = digits(e.target.value); e.target.value = v ? v.toLocaleString('ja-JP') : ''; F.splits[+e.target.dataset.fsa].amt = v; fRestText(); });
+$('#fPaste').addEventListener('click', () => { closeForm(); openImport('paste', true); });
+$('#form').addEventListener('submit', e => {
+  e.preventDefault();
+  const amt = digits($('#famt').value), date = $('#fdate').value;
+  if (!amt) { $('#ferr').textContent = '金額を入れてください'; return; }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { $('#ferr').textContent = '日付を選んでください'; return; }
+  const sp = F.t === 'e' ? F.splits.filter(s => s.amt > 0) : [], rest = amt - sp.reduce((s, x) => s + x.amt, 0);
+  if (rest < 0) { $('#ferr').textContent = '分けた金額が合計を超えています'; return; }
+  if (sp.length && !F.edit && $('#fFix').checked) { $('#ferr').textContent = '固定費にする記録は分けられません'; return; }
+  startReal();
+  const old = F.edit, memo = $('#fmemo').value.trim().slice(0, 60);
+  const main = rest > 0 ? { cat: F.cat, amt: rest } : sp.shift() || { cat: F.cat, amt };
+  const grp = sp.length ? (old && old.grp) || newId() : old && old.grp;
+  const x = { id: old ? old.id : newId(), t: F.t, cat: main.cat, amt: main.amt, date, pay: F.t === 'e' ? $('#fpay').value : '', memo, ts: old ? old.ts || Date.now() : Date.now() };
+  if (old && old.src) x.src = old.src; if (old && old.fid) x.fid = old.fid; if (grp) x.grp = grp;
+  const extra = sp.map(s => ({ id: newId(), t: 'e', cat: s.cat, amt: s.amt, date, pay: x.pay, memo, ts: Date.now() + 1, ...(old && old.src ? { src: old.src } : {}), grp }));
+  if (memo) learn(memo, F.cat);
+  if (!old && $('#fPre').checked) { D.presets.push({ id: newId(), t: F.t, amt, cat: F.cat, pay: x.pay, memo }); if (D.presets.length > 16) D.presets.shift(); }
+  if (!old && $('#fFix').checked) {
+    const f = { id: newId(), t: F.t, amt, cat: F.cat, pay: x.pay, memo: memo || F.cat, day: Number(date.slice(8)), from: mk(date) };
+    D.fixed.push(f); D.fixedDone[f.id + '|' + mk(date)] = 1; x.src = 'fixed'; x.fid = f.id;
+  }
+  upsert(x); for (const y of extra) D.items.push(y); LS.set('ms:pay', x.pay || PAY[0]); save();
+  closeForm(); S.cur = periodOf(date); if (S.view === 'wish' || S.view === 'set') S.view = 'home'; render();
+  if (F.after) F.after(x);
+  const eids = extra.map(y => y.id);
+  toast((old ? '更新しました：' : '記録しました：') + (extra.length ? (extra.length + 1) + 'カテゴリに分けて ' : x.cat + ' ') + yen(amt), old ? () => { removeIds(eids); upsert(old); save(); render(); } : () => { removeIds([x.id, ...eids]); save(); render(); });
+});
+$('#fdel').addEventListener('click', () => {
+  const x = F.edit; closeForm(); if (!x) return;
+  removeIds([x.id]); save(); render(); toast('削除しました', () => { upsert(x); save(); render(); });
+});
+function openItem(id) { const x = allItems().find(y => y.id === id); if (x) openForm(S.sample ? { ...x, id: null } : x); }
+$('#list').addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) openItem(b.dataset.id); });
+$('#calList').addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) openItem(b.dataset.id); });
+$('#presets').addEventListener('click', e => { const b = e.target.closest('[data-pre]'); if (!b) return; const p = D.presets.find(x => x.id === b.dataset.pre); if (!p) return; if (p.amt) quickAdd(p); else openForm({ ...p, id: null, amt: 0, date: today() }); });
+$('#fab').addEventListener('click', () => openForm());
+
+// ---------- 画面切り替え ----------
+$('#prev').addEventListener('click', () => { S.cur = shiftM(S.cur, S.view === 'rep' && S.rmode === 'year' ? -12 : -1); render(); });
+$('#next').addEventListener('click', () => { S.cur = shiftM(S.cur, S.view === 'rep' && S.rmode === 'year' ? 12 : 1); render(); });
+document.querySelector('.tabs').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) { S.view = b.dataset.v; render(); scrollTo(0, 0); } });
+$('#q').addEventListener('input', e => { S.q = e.target.value; renderHome(); });
+$('#homeNote').addEventListener('click', e => { if (e.target.id === 'gobk') { S.view = 'set'; render(); const d = $('#dljson').closest('details'); d.open = true; d.scrollIntoView(); } });
+$('#catMore').addEventListener('click', () => { S.catAll = !S.catAll; renderHome(); });
+$('#eqWrap').addEventListener('click', e => { if (e.target.closest('#goFree')) { S.view = 'set'; render(); const d = $('#grpFree'); d.open = true; d.scrollIntoView(); setTimeout(() => $('#sInc').focus(), 100); } });
+$('#cal').addEventListener('click', e => { const b = e.target.closest('[data-d]'); if (b) { S.calSel = b.dataset.d; renderCal(); } });
+$('#calAdd').addEventListener('click', () => openForm({ t: 'e', date: S.calSel }));
+$('#rm6').addEventListener('click', () => { S.rmode = '6m'; render(); });
+$('#rmY').addEventListener('click', () => { S.rmode = 'year'; render(); });
+$('#subs').addEventListener('click', e => {
+  const b = e.target.closest('[data-sub]'); if (!b || S.sample) return;
+  const s = JSON.parse($('#subs').dataset.json || '[]')[+b.dataset.sub]; if (!s) return;
+  const T = today(), day = s.last ? Number(s.last.slice(8)) : Number(T.slice(8));
+  D.fixed.push({ id: newId(), t: 'e', amt: Math.round(s.amt), cat: s.cat, pay: s.pay || 'カード', memo: s.name, day, from: day <= Number(T.slice(8)) ? shiftM(mk(T), 1) : mk(T) });
+  save(); render(); toast(s.name + ' を固定費に登録しました');
+});
+
+// ---------- 見直し提案の操作 ----------
+const tipSave = () => { if (!S.sample) save(); render(); };
+function goTips() { S.view = 'rep'; render(); setTimeout(() => $('#tipsCard').scrollIntoView({ block: 'start' }), 30); }
+$('#homeTip').addEventListener('click', goTips);
+$('#tips').addEventListener('click', e => {
+  const st = tipState(), all = JSON.parse($('#tips').dataset.json || '[]'), b = e.target.closest('button'); if (!b) return;
+  const find = id => all.find(t => t.id === id);
+  if (b.id === 'goHh') { S.view = 'set'; render(); const d = $('#sHh').closest('details'); d.open = true; d.scrollIntoView(); return; }
+  if (b.dataset.ty) { const t = find(b.dataset.ty); if (!t) return;
+    st[t.id] = { st: 'yes', at: today(), title: t.title, base: Math.round(t.now), fids: t.fids }; tipSave(); toast('「' + t.title + '」に取り組みます'); }
+  if (b.dataset.tn) { const t = find(b.dataset.tn); if (!t) return; const prev = st[t.id];
+    st[t.id] = { st: 'no', at: today(), title: t.title }; tipSave();
+    toast('1年間この提案を表示しません', () => { if (prev) st[t.id] = prev; else delete st[t.id]; tipSave(); }); }
+  if (b.dataset.tc) { delete st[b.dataset.tc]; tipSave(); }
+  if (b.dataset.td) { const id = b.dataset.td, s = st[id]; if (!s) return;
+    const inp = [...document.querySelectorAll('[data-tv]')].find(x => x.dataset.tv === id), v = digits(inp ? inp.value : '');
+    let msg = 'お疲れさまでした';
+    if (v) {
+      s.got = Math.max(0, (s.base || 0) - v);
+      const fx = S.sample ? [] : D.fixed.filter(f => (s.fids || []).includes(f.id));
+      if (fx.length === 1) { fx[0].amt = v; msg = '固定費「' + (fx[0].memo || fx[0].cat) + '」を ' + yen(v) + ' に更新しました'; }
+      else if (s.got) msg = '年 ' + yen(s.got * 12) + ' の節約です';
+    }
+    s.st = 'done'; s.at = today(); tipSave(); toast(msg); }
+});
+$('#tips').addEventListener('input', e => { if (e.target.dataset.tv != null) { const v = digits(e.target.value); e.target.value = v ? v.toLocaleString('ja-JP') : ''; } });
+$('#sHh').addEventListener('change', e => { D.set.hh = Number(e.target.value); save(); });
+$('#sLines').addEventListener('change', e => { D.set.lines = Number(e.target.value); save(); });
+$('#mktAuto').addEventListener('change', e => { LS.set('ms:mktOff', e.target.checked ? '0' : '1'); if (e.target.checked) updateMarket().then(renderSet); });
+$('#mktNow').addEventListener('click', async () => {
+  const r = await updateMarket(true);
+  toast({ ok: '相場データを更新しました（' + MKT_ASOF + '時点）', same: '相場データは最新です（' + MKT_ASOF + '時点）', offline: 'オフラインのため確認できません', local: 'ホーム画面のアプリから確認してください' }[r] || '確認できませんでした。次回起動時にもう一度試します');
+  renderSet();
+});
+$('#tipsOff').addEventListener('click', e => { const b = e.target.closest('[data-tr]'); if (b) { delete D.tips[b.dataset.tr]; save(); renderSet(); toast('提案を再び表示します'); } });
+
+// ---------- 保留リスト ----------
+$('#wAmt').addEventListener('input', e => { const v = digits(e.target.value); e.target.value = v ? v.toLocaleString('ja-JP') : ''; });
+$('#wForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const name = $('#wName').value.trim().slice(0, 40), amt = digits($('#wAmt').value);
+  if (!name || !amt) return toast('欲しい物と金額を入れてください');
+  D.wish.push({ id: newId(), name, amt, cat: $('#wCat').value, at: Date.now(), st: 'wait' });
+  $('#wName').value = $('#wAmt').value = ''; save(); renderWish(); toast('72時間後にもう一度考えましょう');
+});
+$('#wList').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const id = b.dataset.wb || b.dataset.ws || b.dataset.wd, w = D.wish.find(x => x.id === id); if (!w) return;
+  if (b.dataset.ws) { w.st = 'skip'; w.dec = Date.now(); save(); renderWish(); toast(yen(w.amt) + ' 節約できました', () => { w.st = 'wait'; delete w.dec; save(); renderWish(); }); }
+  else if (b.dataset.wd) { D.wish = D.wish.filter(x => x !== w); save(); renderWish(); toast('削除しました', () => { D.wish.push(w); save(); renderWish(); }); }
+  else if (b.dataset.wb) openForm({ t: 'e', amt: w.amt, cat: w.cat, memo: w.name, date: today() }, { after: () => { w.st = 'buy'; w.dec = Date.now(); save(); } });
+});
+
+// ---------- 設定 ----------
+$('#sd').innerHTML = [...Array(28)].map((_, i) => `<option value="${i + 1}">毎月 ${i + 1} 日から</option>`).join('');
+$('#fDay').innerHTML = [...Array(31)].map((_, i) => `<option value="${i + 1}">毎月 ${i === 30 ? '末日' : (i + 1) + ' 日'}</option>`).join('');
+$('#fPay').innerHTML = PAY.map(p => `<option>${p}</option>`).join('');
+function freeSet() {
+  const c = calc(periodOf(today()));
+  if (document.activeElement !== $('#sInc')) $('#sInc').value = D.set.income ? D.set.income.toLocaleString('ja-JP') : '';
+  if (document.activeElement !== $('#sSave')) $('#sSave').value = D.set.save ? D.set.save.toLocaleString('ja-JP') : '';
+  const fixInc = D.fixed.filter(f => !f.off && f.t === 'i').reduce((s, f) => s + f.amt, 0);
+  $('#sIncHint').textContent = !D.set.income && fixInc ? '未入力なら固定費の収入 ' + yen(fixInc) + ' を使います' : '固定費は「固定費」に登録した支出の合計です';
+  $('#freeCalc').innerHTML = c.freeOn ? `<span>手取り</span><span class="num">${yen(c.income)}</span><span>固定費</span><span class="num">−${yen(c.fixPart)}</span><span>先取り貯金</span><span class="num">−${yen(c.saving)}</span><span class="tot">自由に使えるお金</span><span class="num tot ${c.free < 0 ? 'exp' : ''}">${yen(c.free)}</span>` : '';
+}
+for (const id of ['#sInc', '#sSave']) {
+  $(id).addEventListener('input', e => { const v = digits(e.target.value); e.target.value = v ? v.toLocaleString('ja-JP') : ''; D.set[id === '#sInc' ? 'income' : 'save'] = v; freeSet(); save(); });
+}
+$('#sd').addEventListener('change', e => { D.set.sd = Number(e.target.value); S.cur = periodOf(today()); save(); render(); toast('月の開始日を ' + D.set.sd + ' 日にしました'); });
+$('#carry').addEventListener('change', e => { D.set.carry = e.target.checked; save(); });
+$('#lMin').addEventListener('change', e => { D.set.lockMin = Number(e.target.value); save(); });
+$('#ecats').addEventListener('change', e => { const i = e.target.dataset.b; if (i == null) return; D.set.exp[i].b = digits(e.target.value); save(); renderSet(); });
+$('#ecats').addEventListener('click', e => { const b = e.target.closest('[data-dc]'); if (!b) return; const i = +b.dataset.dc, c = D.set.exp[i]; D.set.exp.splice(i, 1); save(); renderSet(); toast(c.n + 'を削除しました', () => { D.set.exp.splice(i, 0, c); save(); renderSet(); }); });
+$('#addc').addEventListener('click', () => { const n = $('#nc').value.trim().slice(0, 12), b = digits($('#nb').value); if (!n || D.set.exp.some(c => c.n === n)) return toast(n ? '同じ名前があります' : '名前を入れてください'); D.set.exp.push({ n, b }); $('#nc').value = $('#nb').value = ''; save(); renderSet(); });
+$('#icats').addEventListener('click', e => { const b = e.target.closest('[data-di]'); if (!b || D.set.inc.length < 2) return; D.set.inc.splice(+b.dataset.di, 1); save(); renderSet(); });
+$('#addi').addEventListener('click', () => { const n = $('#ni').value.trim().slice(0, 12); if (!n || D.set.inc.includes(n)) return; D.set.inc.push(n); $('#ni').value = ''; save(); renderSet(); });
+$('#fT').addEventListener('change', renderSet);
+$('#fAmt').addEventListener('input', e => { const v = digits(e.target.value); e.target.value = v ? v.toLocaleString('ja-JP') : ''; });
+$('#fAdd').addEventListener('click', () => {
+  const memo = $('#fMemo').value.trim().slice(0, 30), amt = digits($('#fAmt').value), day = Number($('#fDay').value), T = today();
+  if (!memo || !amt) return toast('名前と金額を入れてください');
+  const from = Math.min(day, dim(mk(T))) <= Number(T.slice(8)) ? shiftM(mk(T), 1) : mk(T);
+  D.fixed.push({ id: newId(), t: $('#fT').value, amt, cat: $('#fCat').value, pay: $('#fT').value === 'e' ? $('#fPay').value : '', memo, day, from });
+  $('#fMemo').value = $('#fAmt').value = ''; save(); renderSet();
+  toast(memo + '：' + mlabel(from) + 'から自動で記録します');
+});
+$('#flist').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return; const f = D.fixed.find(x => x.id === (b.dataset.fo || b.dataset.fd)); if (!f) return;
+  if (b.dataset.fo) { f.off = !f.off; if (!f.off) { const T = today(); for (let m = f.from; m <= mk(T); m = shiftM(m, 1)) D.fixedDone[f.id + '|' + m] = 1; } save(); renderSet(); }
+  else { D.fixed = D.fixed.filter(x => x !== f); save(); renderSet(); toast(f.memo + ' を削除しました（記録済みの分は残ります）', () => { D.fixed.push(f); save(); renderSet(); }); }
+});
+$('#plist').addEventListener('click', e => { const b = e.target.closest('[data-pd]'); if (!b) return; D.presets = D.presets.filter(p => p.id !== b.dataset.pd); save(); renderSet(); });
+$('#rAdd').addEventListener('click', () => { const k = $('#rK').value.trim().slice(0, 30); if (!k) return; D.rules.push({ k, cat: $('#rC').value }); $('#rK').value = ''; save(); renderSet(); });
+$('#rlist').addEventListener('click', e => { const b = e.target.closest('[data-rd]'); if (!b) return; D.rules.splice(+b.dataset.rd, 1); save(); renderSet(); });
+let resetArm = false;
+$('#rReset').addEventListener('click', () => { if (!resetArm) { resetArm = true; $('#rReset').textContent = 'もう一度押すとリセット'; return; } resetArm = false; $('#rReset').textContent = '覚えた分類をリセット'; D.memo = {}; D.pcat = {}; save(); renderSet(); });
+
+// ---------- 書き出し・バックアップ ----------
+function csv() {
+  const q = v => /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+  const all = [...D.items].sort((a, b) => a.date.localeCompare(b.date));
+  return '﻿日付,区分,カテゴリ,金額,支払い方法,メモ\n' + all.map(x => [x.date, x.t === 'e' ? '支出' : '収入', q(String(x.cat)), x.amt, q(String(x.pay || '')), q(String(x.memo || ''))].join(',')).join('\n');
+}
+async function saveFile(name, text, type) {
+  const blob = new Blob([text], { type }), file = new File([blob], name, { type });
+  try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file] }); return true; } }
+  catch (e) { if (e && e.name === 'AbortError') return false; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); return true;
+}
+$('#dlcsv').addEventListener('click', () => saveFile('moneyscope-' + today() + '.csv', csv(), 'text/csv'));
+$('#dljson').addEventListener('click', async () => {
+  const body = { v: 2, app: 'moneyscope', saved: today() };
+  const snap = { ...D, lastbk: today() };
+  if (KEY) body.enc = await encrypt(KEY, SALT, JSON.stringify(snap)); else body.data = snap;
+  if (await saveFile('moneyscope-backup-' + today() + '.json', JSON.stringify(body), 'application/json')) { D.lastbk = today(); save(); renderSet(); }
+});
+let pending = null;
+$('#rsf').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  let d; try { d = JSON.parse(await f.text()); } catch (_) { return toast('バックアップの形式が正しくありません'); }
+  if (!d || typeof d !== 'object') return toast('バックアップの形式が正しくありません');
+  pending = d; $('#rsPinW').hidden = !d.enc; $('#rsPin').value = ''; $('#rsb').hidden = false;
+  if (!d.enc) { const n = d.data ? (d.data.items || []).length : Object.values(d.months || {}).reduce((s, a) => s + (Array.isArray(a) ? a.length : 0), 0); $('#rsb').textContent = n + '件を復元（今のデータを上書き）'; }
+  else $('#rsb').textContent = 'パスコードを入れて復元（今のデータを上書き）';
+});
+$('#rsb').addEventListener('click', async () => {
+  const d = pending; if (!d) return;
+  let data = null;
+  try {
+    if (d.enc) { const k = await derive($('#rsPin').value, ub64(d.enc.salt)); data = JSON.parse(await decrypt(k, d.enc)); }
+    else if (d.data) data = d.data;
+    else if (d.months) { const g = n => n === 'settings' ? d.settings : null; g.months = d.months; data = fromV1(g); }
+  } catch (_) { return toast(d.enc ? 'パスコードが違います' : '復元できませんでした'); }
+  if (!data) return toast('バックアップの形式が正しくありません');
+  pending = null; $('#rsb').hidden = true; $('#rsPinW').hidden = true;
+  D = normalize(data); S.sample = !D.items.length; applyFixed(); save(); render(); toast('復元しました');
+});
+
+// ---------- 取り込み（通知・受信箱・CSV） ----------
+let CAND = [], CSVROWS = null, CSVHEAD = null, CSVSIG = '';
+function parseDate(s) {
+  const t = toHalf(s), T = today();
+  let m = t.match(/(\d{4})\s*[\/\-.年]\s*(\d{1,2})\s*[\/\-.月]\s*(\d{1,2})/);
+  let y, mo, d;
+  if (m) { [y, mo, d] = [+m[1], +m[2], +m[3]]; }
+  else if ((m = t.match(/(?:^|\D)(\d{2})[\/.](\d{1,2})[\/.](\d{1,2})(?:\D|$)/))) { [y, mo, d] = [2000 + +m[1], +m[2], +m[3]]; }
+  else if ((m = t.match(/(\d{8})/)) && /^20/.test(m[1])) { [y, mo, d] = [+m[1].slice(0, 4), +m[1].slice(4, 6), +m[1].slice(6)]; }
+  else if ((m = t.match(/(\d{1,2})\s*[\/月]\s*(\d{1,2})\s*日?/))) { y = +T.slice(0, 4); [mo, d] = [+m[1], +m[2]]; if (y + '-' + pad(mo) + '-' + pad(d) > T) y--; }
+  else return null;
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  return y + '-' + pad(mo) + '-' + pad(Math.min(d, dim(y + '-' + pad(mo))));
+}
+function parseAmt(s) {
+  const t = toHalf(s).trim(); if (!t) return null;
+  const neg = /^[-△▲]/.test(t) || /^\(.*\)$/.test(t);
+  const n = parseFloat(t.replace(/[^\d.]/g, ''));
+  return isNaN(n) ? null : (neg ? -1 : 1) * Math.round(n);
+}
+const payOf = card => /suica|pasmo|icoca|nanaco|waon|edy|id|quicpay|paypay|楽天ペイ|d払い/i.test(card || '') ? '電子マネー' : 'カード';
+function parseText(txt) {
+  const out = [];
+  const lines = txt.split(/\r?\n/);
+  let rn = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (/^MSRCPT\s*$/i.test(line)) {
+      let j = i + 1; while (j < lines.length && !/^MSEND\s*$/i.test(lines[j].trim())) j++;
+      const body = lines.slice(i + 1, j).join('\n'); if (body.trim()) out.push(parseReceipt(body, ++rn));
+      i = j; continue;
+    }
+    if (/^MSMAIL\|/i.test(line)) {
+      let j = i + 1; while (j < lines.length && !/^MSEND\s*$/i.test(lines[j].trim())) j++;
+      const body = lines.slice(i + 1, j).join('\n'), got = parseNotice(body, parseDate(line.slice(7)));
+      for (const g of got) out.push({ ...g, key: 'mail:' + line + '|' + g.amt + '|' + norm(g.memo), src: 'mail' });
+      i = j; continue;
+    }
+    if (!/^MS\|/i.test(line)) continue;
+    const [, dt, am, shop, card, cat] = line.split('|');
+    const date = parseDate(dt || '') || today(), amt = parseAmt(am || '');
+    if (!amt) continue;
+    out.push({ date, amt: Math.abs(amt), t: 'e', memo: (shop || '').trim().slice(0, 60), pay: payOf(card), cat: (cat || '').trim(), key: 'ms:' + line, src: 'pay' });
+  }
+  if (out.length || /^MS(MAIL\||RCPT)/im.test(txt)) return out;
+  if (looksReceipt(txt) || S.imp === 'rcpt') return txt.trim() ? [parseReceipt(txt, 1)] : [];
+  return parseNotice(txt, null);
+}
+function parseNotice(txt, recv) {
+  const t = toHalf(txt).replace(/[■●◆◇□▼・※]/g, ' ');
+  let m = t.match(/(?:ご?利用金額|お?支払い?金額|決済金額|お?買上げ?金額|ご?請求金額|金額)[^\d]{0,15}?([\d,]+)/) || t.match(/([\d,]{2,})\s*円/) || t.match(/[¥]\s*([\d,]+)/);
+  if (!m) return [];
+  const amt = digits(m[1]); if (!amt) return [];
+  const sm = t.match(/(?:ご?利用先|ご?利用店舗?名?|加盟店名?|決済店舗?|店舗名?|ご?利用場所|お?支払い?先)[\s】:：]*([^\n\r]+)/);
+  const shop = sm ? sm[1].replace(/(ご?利用金額|金額|ご?利用日).*$/, '').trim().slice(0, 60) : '';
+  const dm = t.match(/(?:ご?利用日時?|決済日時?|日時|日付)[^\n\r\d]{0,12}([^\n\r]+)/);
+  const date = (dm && parseDate(dm[1])) || parseDate(t) || recv || today();
+  const income = /入金|振込(?:が|を)?(?:あり|入金)|ご入金/.test(t) && !/利用/.test(t);
+  return [{ date, amt, t: income ? 'i' : 'e', memo: shop, pay: 'カード', cat: '', key: 'n:' + date + '|' + amt + '|' + norm(shop), src: 'paste' }];
+}
+// ---------- レシート・領収書（iPhoneの文字認識の結果を読み取る） ----------
+const RC_SKIP = /小計|対象|内税|外税|消費税|税率|税額|預り|預かり|お釣|おつり|釣銭|釣り|ポイント|値引|割引|点数|個数|残高|クーポン/;
+const RC_TOTAL = /合計|お?買上げ?計|お会計|ご?請求額|ご?請求金額|領収金額|お?支払(?:い)?(?:合計|金額)|ご?利用(?:金)?額|税込計/;
+const rcNums = s => (s.replace(/(\d)[\s.](?=\d{3}(?!\d))/g, '$1,').match(/[¥\\Y]?\s?\d{1,3}(?:,\d{3})+|[¥\\Y]?\s?\d+/g) || [])
+  .map(x => digits(x)).filter(n => n > 0 && n < 10000000);
+function rcDate(lines) {
+  const T = today(), y0 = Number(T.slice(0, 4));
+  for (const l of lines) {
+    if (/tel|電話|登録番号|no\.?\s*\d|レジ/i.test(l)) continue;
+    const r = l.match(/(?:令和|r\.?)\s*0?(\d{1,2})\s*[年.\/]\s*(\d{1,2})\s*[月.\/]\s*(\d{1,2})/i);
+    const d = r ? parseDate((2018 + Number(r[1])) + '/' + r[2] + '/' + r[3]) : /\d\s*[年\/.\-]\s*\d|\d月\s*\d/.test(l) ? parseDate(l) : null;
+    if (d && Number(d.slice(0, 4)) >= y0 - 2 && dnum(d) <= dnum(T) + 1) return d;
+  }
+  return null;
+}
+function rcStore(lines, ryo) {
+  const bad = /領収|レシート|receipt|いらっしゃいませ|ありがと|ご来店|またのお越し|tel|電話|fax|〒|登録番号|^t\d{6,}|www\.|http|@|様|御中|^no\b|レジ|責任者|担当|合計|小計|[¥\\]\s?\d|\d{2,}\s*円?$|^[\d\s\-:\/.,¥()（）年月日時分]+$|[都道府県].{1,6}[市区町村郡]|\d{2,4}-\d{2,4}-\d{3,4}/i;
+  const ok = l => l.length >= 2 && l.length <= 32 && !bad.test(l) && /[ぁ-んァ-ヶ一-龠a-z]{2,}/i.test(l) && !parseDate(l);
+  const pool = ryo ? lines : lines.slice(0, 10);
+  const iss = ryo && pool.find(l => ok(l) && /株式会社|有限会社|\(株\)|㈱|店|堂|屋|商店|クリニック|医院|病院/.test(l));
+  const hit = pool.find(l => ok(l) && BUILTIN.some(([re]) => re.test(l)));
+  let s = iss || hit || pool.find(ok) || '';
+  if (s) { const i = lines.indexOf(s), nx = (lines[i + 1] || '').trim(); if (/店$/.test(nx) && nx.length <= 16 && !s.endsWith('店')) s += ' ' + nx; }
+  return s.replace(/株式会社|有限会社|合同会社|\(株\)|（株）|㈱|\(有\)|㈲/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
+}
+function parseReceipt(raw, n) {
+  const lines = toHalf(raw).split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  const flat = lines.map(l => l.replace(/\s+/g, '')), all = flat.join('\n');
+  const ryo = /領収[書証]/.test(all);
+  let amt = 0;
+  const tot = [];
+  flat.forEach((l, i) => {
+    if (!RC_TOTAL.test(l) || RC_SKIP.test(l)) return;
+    let ns = rcNums(l.replace(RC_TOTAL, ' '));
+    if (!ns.length) for (const k of [1, 2]) { const nx = flat[i + k] || ''; if (RC_SKIP.test(nx)) break; ns = rcNums(nx); if (ns.length) break; }
+    if (ns.length) tot.push(ns[ns.length - 1]);
+  });
+  if (tot.length) amt = Math.max(...tot);
+  if (!amt && ryo) { const m = all.match(/金([\d,]+)円|[¥\\]([\d,]+)-|金額[¥\\]?([\d,]+)/); if (m) amt = digits(m[1] || m[2] || m[3]); }
+  if (!amt) { const a = flat.find(l => /預り|預かり/.test(l)), c = flat.find(l => /釣/.test(l));
+    if (a) { const av = rcNums(a).pop() || 0, cv = c ? rcNums(c).pop() || 0 : 0; if (av > cv) amt = av - cv; } }
+  let guess = false;
+  if (!amt) { const yen1 = flat.filter(l => /[¥\\]|円/.test(l) && !RC_SKIP.test(l)).flatMap(rcNums); if (yen1.length) { amt = Math.max(...yen1); guess = true; } }
+  const date = rcDate(lines);
+  const tad = all.match(/但し?[:：]?(.{1,20}?)(?:代|として|$)/m);
+  let memo = rcStore(lines, ryo);
+  if (!memo && tad) memo = tad[1].replace(/^[\s:：]+/, '') + '代';
+  const pay = /クレジット|credit|visa|jcb|master|amex|カード(?!ポイント)/i.test(all) ? 'カード'
+    : /電子マネー|suica|pasmo|icoca|nanaco|waon|edy|quicpay|paypay|d払い|aupay|楽天ペイ|交通系|(^|[^a-z])id([^a-z]|$)/im.test(all) ? '電子マネー' : '現金';
+  const warn = [];
+  if (!amt) warn.push('金額を読み取れませんでした');
+  else if (guess) warn.push('合計が見つからないため、金額は推定です');
+  if (!date) warn.push('日付が見つからないため今日にしています');
+  if (!memo) warn.push('店名を入れてください');
+  const d = date || today();
+  return { date: d, amt, t: 'e', memo, pay, cat: tad && !BUILTIN.some(([re]) => re.test(memo)) ? rcTadCat(tad[1]) : '', key: 'r:' + d + '|' + amt + '|' + norm(memo), src: 'rcpt', raw: raw.slice(0, 3000), warn, no: n, items: rcItems(lines) };
+}
+const rcTadCat = t => { const c = [[/食事|飲食|弁当|会食|お茶|喫茶/, '食費'], [/交通|タクシー|乗車|駐車/, '交通'], [/診療|治療|医療|薬/, '医療'], [/書籍|図書|教材|受講|授業/, '教育'], [/文具|事務用品|消耗品|日用品/, '日用品'], [/慶弔|祝|御礼|贈答/, '交際']].find(([re]) => re.test(t)); return c ? c[1] : catOf(t, 'e'); };
+const looksReceipt = t => /合計|小計|お預り|お釣|領収[書証]|レシート|お買上/.test(toHalf(t).replace(/\s+/g, ''));
+// ---------- レシートのカテゴリ分け ----------
+const PRODUCT = [
+  [/洗剤|柔軟剤|漂白|ティッシュ|ティシュ|トイレット|キッチンペーパー|ペーパータオル|シャンプー|リンス|コンディショナー|ボディソープ|ハンドソープ|石鹸|せっけん|歯ブラシ|歯みがき|歯磨|ハミガキ|ゴミ袋|ごみ袋|ポリ袋|ラップ|アルミホイル|スポンジ|電池|マスク|綿棒|おむつ|オムツ|ナプキン|消臭|芳香剤|殺虫|防虫|入浴剤|カミソリ|化粧水|乳液|日焼け止め/i, '日用品'],
+  [/薬|錠|ロキソニン|バファリン|イブ|目薬|湿布|絆創膏|ばんそうこう|かぜ|胃腸|マスク/i, '医療'],
+  [/靴下|ソックス|肌着|下着|ストッキング|タイツ|インナー/i, '衣服'],
+  [/雑誌|週刊|月刊|コミック|文庫/i, '娯楽']
+];
+function rcItems(lines) {
+  const out = [];
+  for (const l of lines) {
+    const f = l.replace(/\s+/g, '');
+    if (RC_TOTAL.test(f) || /小計/.test(f)) break;
+    if (RC_SKIP.test(f) || /tel|電話|登録番号|レジ|責|no\.|〒|^\d|^[×x@]/i.test(f) || parseDate(l)) continue;
+    const m = l.match(/^(.*?[ぁ-んァ-ヶ一-龠a-z].*?)\s*[¥\\]?\s?(\d{1,3}(?:,\d{3})+|\d{2,6})\s*円?\s*[※*軽外内税]*$/i);
+    if (m && m[1].replace(/[\s¥\\]/g, '').length >= 2) out.push({ name: m[1].trim().slice(0, 30), amt: digits(m[2]) });
+  }
+  return out.slice(0, 80);
+}
+function productCat(name, base) {
+  const list = D.set.exp.map(c => c.n), t = toHalf(name), low = t.toLowerCase(), lp = D.pcat[norm(name)];
+  if (lp && list.includes(lp)) return lp;
+  for (const r of D.rules) if (r.k && low.includes(toHalf(r.k).toLowerCase()) && list.includes(r.cat)) return r.cat;
+  for (const [re, c] of PRODUCT) if (re.test(t) && list.includes(c)) return c;
+  return base;
+}
+// 品目ごとのカテゴリを合計し、税や値引きを合計金額に合わせて按分する
+function autoSplit(c) {
+  if (!c.items || c.items.length < 2 || !c.amt) return [];
+  const by = {}; for (const it of c.items) { const k = it.cat || productCat(it.name, c.cat); by[k] = (by[k] || 0) + it.amt; }
+  const ks = Object.keys(by).filter(k => k !== c.cat), sum = Object.values(by).reduce((s, v) => s + v, 0);
+  if (!ks.length || !sum) return [];
+  return ks.map(k => ({ cat: k, amt: Math.round(c.amt * by[k] / sum), auto: true })).filter(s => s.amt > 0);
+}
+const rcRest = c => c.amt - (c.splits || []).reduce((s, x) => s + (x.amt || 0), 0);
+const rcParts = c => { const sp = (c.splits || []).filter(x => x.amt > 0), r = rcRest(c); return [...(r > 0 ? [{ cat: c.cat, amt: r }] : []), ...sp]; };
+const rcSplitHtml = (c, i) => {
+  const sp = c.splits || [], r = rcRest(c), many = (c.items || []).length >= 2;
+  return `<div class="rs" data-rsi="${i}">${sp.map((s, j) => `<div class="rsr"><select class="inp" data-sc="${i}|${j}" aria-label="分けるカテゴリ">${catOpts('e', s.cat)}</select><input class="inp r num" data-sa="${i}|${j}" value="${s.amt ? s.amt.toLocaleString('ja-JP') : ''}" placeholder="金額" inputmode="numeric" aria-label="金額"><button type="button" class="x" data-sx="${i}|${j}" aria-label="削除">×</button></div>`).join('')}
+  ${sp.length ? `<p class="rsum ${r < 0 ? 'exp' : ''}" data-rr="${i}">${r < 0 ? '分けた金額が合計を ' + yen(-r) + ' 超えています' : '残り ' + yen(r) + ' は「' + esc(c.cat) + '」'}${sp.some(s => s.auto) ? '<small>品目から自動で分けました</small>' : ''}</p>` : ''}
+  <div class="rsb"><button type="button" class="lnk" data-sadd="${i}">＋ カテゴリを分ける</button>${many ? `<button type="button" class="lnk" data-sauto="${i}">品目から分け直す</button>` : ''}${sp.length ? `<button type="button" class="lnk" data-sclr="${i}">分けない</button>` : ''}</div></div>`;
+};
+const rcRedraw = i => { const el = document.querySelector(`.rc[data-rc="${i}"] .rs`); if (el) el.outerHTML = rcSplitHtml(CAND[i], i); };
+function finishCand(list) {
+  const seen = new Set(D.seen);
+  CAND = list.map(c => {
+    const cats = c.t === 'i' ? D.set.inc : D.set.exp.map(x => x.n);
+    const cat = cats.includes(c.cat) ? c.cat : catOf(c.memo, c.t);
+    const imported = seen.has(c.key), dup = imported || D.items.some(x => x.date === c.date && x.amt === c.amt && x.t === c.t);
+    const o = { ...c, cat, dup, imported, sel: !dup && c.amt > 0 };
+    if (o.src === 'rcpt') o.splits = autoSplit(o);
+    return o;
+  });
+  renderCand();
+}
+const rcCard = (c, i) => `<div class="rc${c.sel ? '' : ' off'}" data-rc="${i}">
+  <div class="rch"><label class="chk"><input type="checkbox" data-ci="${i}" ${c.sel ? 'checked' : ''}>レシート ${c.no || i + 1}</label>${c.dup ? `<span class="dup">${c.imported ? '取り込み済み' : '重複の可能性'}</span>` : ''}</div>
+  ${c.warn && c.warn.length ? `<p class="rw">${c.warn.map(esc).join('<br>')}</p>` : ''}
+  <div class="rg"><input class="inp" data-rf="memo" data-ri="${i}" value="${esc(c.memo)}" placeholder="店名" maxlength="60" aria-label="店名"><input class="inp r num" data-rf="amt" data-ri="${i}" value="${c.amt ? c.amt.toLocaleString('ja-JP') : ''}" placeholder="金額" inputmode="numeric" aria-label="金額"></div>
+  <div class="rg3"><input class="inp" type="date" data-rf="date" data-ri="${i}" value="${c.date}" aria-label="日付"><select class="inp" data-rf="pay" data-ri="${i}" aria-label="支払い方法">${PAY.map(p => `<option${p === c.pay ? ' selected' : ''}>${p}</option>`).join('')}</select><select class="inp" data-cc="${i}" aria-label="カテゴリ">${catOpts('e', c.cat)}</select></div>
+  ${rcSplitHtml(c, i)}
+  ${(c.items || []).length ? `<details class="tipd"><summary>品目ごとのカテゴリ（${c.items.length}品）</summary>${c.items.map((it, k) => `<div class="rir"><span>${esc(it.name)}</span><span class="num">${yen(it.amt)}</span><select class="inp" data-ic="${i}|${k}" aria-label="${esc(it.name)}のカテゴリ">${catOpts('e', it.cat || productCat(it.name, c.cat))}</select></div>`).join('')}<p class="ts">ここで直したカテゴリは品目ごとに覚え、次から自動で分けます</p></details>` : ''}
+  ${c.raw ? `<details class="tipd"><summary>読み取った文字</summary><pre class="raw">${esc(c.raw)}</pre></details>` : ''}
+</div>`;
+const candCount = () => { const n = CAND.filter(c => c.sel).length; $('#iGo').textContent = n + '件を取り込む'; $('#iGo').disabled = !n; };
+function renderCand() {
+  if (!CAND.length) { $('#iRes').innerHTML = '<p class="empty">読み取れる明細がありませんでした</p>'; $('#iGoW').hidden = true; return; }
+  const n = CAND.filter(c => c.sel).length, dn = CAND.filter(c => c.dup).length;
+  $('#iRes').innerHTML = `<p class="p">${CAND.length}件を読み取りました${dn ? `（<span class="dup">${dn}件は取り込み済みか、同じ日・同じ金額の記録があります</span>）` : ''}</p>`
+    + CAND.slice(0, 400).map((c, i) => c.src === 'rcpt' ? rcCard(c, i) : `<div class="cand"><input type="checkbox" data-ci="${i}" ${c.sel ? 'checked' : ''} aria-label="取り込む"><span class="m">${esc(c.memo || '（内容なし）')}<small>${dlabel(c.date)}${c.dup ? ` <span class="dup">${c.imported ? '取り込み済み' : '重複の可能性'}</span>` : ''}</small></span><span class="num ${c.t === 'i' ? 'inc' : ''}">${c.t === 'i' ? '+' : ''}${yen(c.amt)}</span><select data-cc="${i}" aria-label="カテゴリ">${catOpts(c.t, c.cat)}</select></div>`).join('');
+  $('#iGoW').hidden = false; $('#iGo').textContent = n + '件を取り込む'; $('#iGo').disabled = !n;
+}
+$('#iRes').addEventListener('change', e => {
+  const t = e.target;
+  if (t.dataset.ci != null) { CAND[+t.dataset.ci].sel = t.checked; const card = t.closest('.rc'); if (card) card.classList.toggle('off', !t.checked); candCount(); }
+  if (t.dataset.cc != null) { const c = CAND[+t.dataset.cc]; c.cat = t.value; c.catSet = true; if (c.src === 'rcpt') rcRedraw(+t.dataset.cc); }
+  if (t.dataset.ic != null) { const [i, k] = t.dataset.ic.split('|').map(Number), c = CAND[i]; c.items[k].cat = t.value; c.items[k].catSet = true; c.splits = autoSplit(c); rcRedraw(i); }
+  if (t.dataset.sc != null) { const [i, j] = t.dataset.sc.split('|').map(Number); CAND[i].splits[j].cat = t.value; CAND[i].splits[j].auto = false; rcRedraw(i); }
+});
+$('#iRes').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const d = b.dataset, i = Number(d.sadd ?? d.sauto ?? d.sclr ?? (d.sx || '').split('|')[0]); if (isNaN(i) || !CAND[i]) return;
+  const c = CAND[i]; c.splits = c.splits || [];
+  if (d.sadd != null) { const used = new Set([c.cat, ...c.splits.map(s => s.cat)]), nx = D.set.exp.map(x => x.n).find(n => !used.has(n)) || c.cat; c.splits.push({ cat: nx, amt: 0 }); }
+  else if (d.sauto != null) { c.splits = autoSplit(c); if (!c.splits.length) toast('品目からは分けられませんでした'); }
+  else if (d.sclr != null) c.splits = [];
+  else if (d.sx) c.splits.splice(Number(d.sx.split('|')[1]), 1);
+  else return;
+  rcRedraw(i);
+  if (d.sadd != null) { const a = document.querySelectorAll(`.rc[data-rc="${i}"] [data-sa]`); a[a.length - 1]?.focus(); }
+});
+$('#iRes').addEventListener('input', e => {
+  const t = e.target, f = t.dataset.rf;
+  if (t.dataset.sa != null) { const [i, j] = t.dataset.sa.split('|').map(Number), v = digits(t.value); t.value = v ? v.toLocaleString('ja-JP') : ''; const c = CAND[i]; c.splits[j].amt = v; c.splits[j].auto = false;
+    const p = document.querySelector(`[data-rr="${i}"]`), r = rcRest(c); if (p) { p.className = 'rsum' + (r < 0 ? ' exp' : ''); p.textContent = r < 0 ? '分けた金額が合計を ' + yen(-r) + ' 超えています' : '残り ' + yen(r) + ' は「' + c.cat + '」'; } return; }
+  if (!f) return;
+  const c = CAND[+t.dataset.ri]; if (!c) return;
+  if (f === 'amt') { const v = digits(t.value); t.value = v ? v.toLocaleString('ja-JP') : ''; const was = c.amt; c.amt = v;
+    if (c.splits && c.splits.length) { const p = document.querySelector(`[data-rr="${+t.dataset.ri}"]`), r = rcRest(c); if (p) { p.className = 'rsum' + (r < 0 ? ' exp' : ''); p.textContent = r < 0 ? '分けた金額が合計を ' + yen(-r) + ' 超えています' : '残り ' + yen(r) + ' は「' + c.cat + '」'; } }
+    if (v && !was && !c.sel) { c.sel = true; const box = t.closest('.rc'); box.querySelector('[data-ci]').checked = true; box.classList.remove('off'); } candCount(); }
+  else if (f === 'memo') { c.memo = t.value.slice(0, 60); if (!c.catSet && c.memo) { c.cat = catOf(c.memo, 'e'); const s = t.closest('.rc').querySelector('[data-cc]'); if (s) s.value = c.cat; if (c.splits && c.splits.length) rcRedraw(+t.dataset.ri); } }
+  else if (f === 'date') { if (/^\d{4}-\d{2}-\d{2}$/.test(t.value)) c.date = t.value; }
+  else if (f === 'pay') c.pay = t.value;
+  if (c.src === 'rcpt') c.key = 'r:' + c.date + '|' + c.amt + '|' + norm(c.memo);
+});
+$('#iGo').addEventListener('click', () => {
+  const pick = CAND.filter(c => c.sel); if (!pick.length) return;
+  if (pick.some(c => !c.amt)) return toast('金額が入っていないレシートがあります');
+  if (pick.some(c => c.src === 'rcpt' && rcRest(c) < 0)) return toast('分けた金額が合計を超えているレシートがあります');
+  startReal();
+  const ids = [];
+  for (const c of pick) {
+    const parts = c.src === 'rcpt' ? rcParts(c) : [{ cat: c.cat, amt: c.amt }], grp = parts.length > 1 ? newId() : undefined;
+    for (const pt of parts) {
+      const x = { id: newId(), t: c.t, amt: pt.amt, cat: pt.cat, date: c.date, pay: c.t === 'e' ? c.pay : '', memo: c.memo, ts: Date.now(), src: c.src, ...(grp ? { grp } : {}) };
+      D.items.push(x); ids.push(x.id);
+    }
+    if (c.key) D.seen.push(c.key);
+    if (c.catSet && c.memo) learn(c.memo, c.cat);
+    for (const it of c.items || []) if (it.catSet && norm(it.name)) D.pcat[norm(it.name)] = it.cat;
+  }
+  for (const c of CAND) if (c.key && c.imported === false && !c.sel && c.src === 'pay') {} // 選ばなかった受信箱の行は次回も候補に出す
+  if (D.seen.length > 8000) D.seen = D.seen.slice(-8000);
+  { const pk = Object.keys(D.pcat); if (pk.length > 3000) for (const k of pk.slice(0, pk.length - 3000)) delete D.pcat[k]; }
+  if (CSVSIG && CSVHEAD) D.csvMaps[CSVSIG] = mapNow();
+  save(); closeImport();
+  S.cur = periodOf(pick.reduce((m, c) => c.date > m ? c.date : m, pick[0].date)); S.view = 'home'; render();
+  toast(pick.length + '件を取り込みました' + (ids.length > pick.length ? '（カテゴリ別に' + ids.length + '件）' : ''), () => { removeIds(ids); const ks = new Set(pick.map(c => c.key)); D.seen = D.seen.filter(k => !ks.has(k)); save(); render(); });
+});
+function openImport(mode, clip) {
+  CAND = []; $('#iRes').innerHTML = ''; $('#iGoW').hidden = true; setImpMode(mode); $('#iscrim').hidden = false; $('#toast').hidden = true;
+  if (clip) readClip();
+}
+const closeImport = () => { $('#iscrim').hidden = true; };
+function setImpMode(m) { S.imp = m; $('#iTR').setAttribute('aria-pressed', m === 'rcpt'); $('#iTP').setAttribute('aria-pressed', m === 'paste'); $('#iTC').setAttribute('aria-pressed', m === 'csv'); $('#iPaste').hidden = m === 'csv'; $('#iRHint').hidden = m !== 'rcpt'; $('#iInboxL').hidden = m === 'rcpt'; $('#iText').placeholder = m === 'rcpt' ? 'ショートカットで読み取ったレシートの文字を貼り付け' : '利用通知のメールやSMSを貼り付け'; $('#iCsv').hidden = m !== 'csv'; CAND = []; $('#iRes').innerHTML = ''; $('#iGoW').hidden = true; if (m === 'csv' && CSVROWS) buildCsvCand(); }
+async function readClip() {
+  try { const t = await navigator.clipboard.readText(); if (t) { $('#iText').value = t; finishCand(parseText(t)); return; } } catch (_) {}
+  $('#iText').focus(); toast('欄を長押しして「ペースト」してください');
+}
+$('#openImp').addEventListener('click', () => openImport('paste'));
+$('#iClose').addEventListener('click', closeImport);
+$('#iscrim').addEventListener('click', e => { if (e.target.id === 'iscrim') closeImport(); });
+$('#iTP').addEventListener('click', () => setImpMode('paste'));
+$('#iTC').addEventListener('click', () => setImpMode('csv'));
+$('#iTR').addEventListener('click', () => setImpMode('rcpt'));
+$('#openRc').addEventListener('click', () => openImport('rcpt'));
+$('#iRHint').addEventListener('click', e => { if (e.target.id === 'goRcHow') { closeImport(); S.view = 'set'; render(); const d = $('#rcHow').closest('details'); d.open = true; $('#rcHow').scrollIntoView(); } });
+$('#iClip').addEventListener('click', readClip);
+$('#iParse').addEventListener('click', () => finishCand(parseText($('#iText').value)));
+$('#iInbox').addEventListener('change', async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; const t = await readTextFile(f); $('#iText').value = t.split(/\r?\n/).filter(l => /^MS\|/i.test(l.trim())).slice(-300).join('\n'); finishCand(parseText(t)); });
+async function readTextFile(f) {
+  const buf = await f.arrayBuffer();
+  let t; try { t = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch (_) { t = new TextDecoder('shift_jis').decode(buf); }
+  return t.replace(/^﻿/, '');
+}
+function parseCSV(text) {
+  const rows = []; let row = [], f = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { row.push(f); f = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(f); rows.push(row); row = []; f = ''; }
+    else f += c;
+  }
+  if (f || row.length) { row.push(f); rows.push(row); }
+  return rows.filter(r => r.some(x => x.trim()));
+}
+const mapNow = () => ({ d: $('#mDate').value, m: $('#mMemo').value, o: $('#mOut').value, i: $('#mIn').value, p: $('#mPay').value });
+$('#iFile').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  $('#iFname').textContent = f.name;
+  const rows = parseCSV(await readTextFile(f));
+  const first = rows.findIndex(r => r.some(c => parseDate(c) && /\d{1,4}[\/\-.年月]\d/.test(toHalf(c))));
+  if (first < 0) { CSVROWS = null; $('#iMap').hidden = true; $('#iRes').innerHTML = '<p class="empty">日付の入った行が見つかりませんでした</p>'; return; }
+  const width = Math.max(...rows.slice(first, first + 20).map(r => r.length));
+  CSVHEAD = first > 0 && rows[first - 1].length >= Math.min(width, 2) ? rows[first - 1].map(h => h.trim()) : [];
+  CSVROWS = rows.slice(first);
+  const name = i => (CSVHEAD[i] || '列' + (i + 1)) + (CSVROWS[0][i] ? '（例：' + String(CSVROWS[0][i]).trim().slice(0, 14) + '）' : '');
+  const opts = (none) => (none ? '<option value="">なし</option>' : '') + [...Array(width)].map((_, i) => `<option value="${i}">${esc(name(i))}</option>`).join('');
+  $('#mDate').innerHTML = opts(); $('#mMemo').innerHTML = opts(true); $('#mOut').innerHTML = opts(); $('#mIn').innerHTML = opts(true);
+  $('#mPay').innerHTML = PAY.map(p => `<option>${p}</option>`).join(''); $('#mPay').value = 'カード';
+  CSVSIG = CSVHEAD.join('|') + '#' + width;
+  const saved = D.csvMaps[CSVSIG];
+  if (saved) { $('#mDate').value = saved.d; $('#mMemo').value = saved.m; $('#mOut').value = saved.o; $('#mIn').value = saved.i; $('#mPay').value = saved.p || 'カード'; }
+  else {
+    const hi = re => CSVHEAD.findIndex(h => re.test(h));
+    const sample = CSVROWS.slice(0, 15);
+    const isDate = i => sample.filter(r => parseDate(r[i] || '')).length > sample.length / 2;
+    const isNum = i => sample.filter(r => /^[\s\-△▲¥￥\d,.円]+$/.test(toHalf(r[i] || '')) && /\d/.test(r[i] || '')).length > sample.length / 2;
+    let d = hi(/利用日|ご利用日|取引日|日付|年月日|date/i); if (d < 0 || !isDate(d)) d = [...Array(width).keys()].find(isDate) ?? 0;
+    let o = hi(/利用金額|ご利用金額|支払金額|お支払金額|出金|お引出し|引出|支払|金額|amount/i); if (o < 0 || !isNum(o)) o = [...Array(width).keys()].filter(i => i !== d).find(isNum) ?? 1;
+    let inn = hi(/入金|お預入れ|預入/); if (inn === o) inn = -1;
+    let m = hi(/利用店|店名|ご利用先|加盟店|内容|摘要|取引内容|お取引|description|明細/i);
+    if (m < 0) { let best = -1, len = -1; for (let i = 0; i < width; i++) { if (i === d || i === o || i === inn) continue; const L = sample.reduce((s, r) => s + (/[^\d\s,.\-\/]/.test(r[i] || '') ? (r[i] || '').length : 0), 0); if (L > len) { len = L; best = i; } } m = best; }
+    $('#mDate').value = String(d); $('#mOut').value = String(o); $('#mIn').value = inn >= 0 ? String(inn) : ''; $('#mMemo').value = m >= 0 ? String(m) : '';
+    if (inn >= 0) $('#mPay').value = '口座引落';
+  }
+  $('#iMap').hidden = false; buildCsvCand();
+});
+$('#iMap').addEventListener('change', buildCsvCand);
+function buildCsvCand() {
+  if (!CSVROWS) return;
+  const mp = mapNow(), out = [];
+  for (const r of CSVROWS) {
+    const date = parseDate(r[+mp.d] || ''); if (!date) continue;
+    const memo = mp.m !== '' ? String(r[+mp.m] || '').trim().slice(0, 60) : '';
+    const o = parseAmt(r[+mp.o] || ''), i = mp.i !== '' ? parseAmt(r[+mp.i] || '') : null;
+    let t, amt;
+    if (i && i > 0) { t = 'i'; amt = i; }
+    else if (o) { t = o > 0 ? 'e' : 'i'; amt = Math.abs(o); if (mp.i !== '' && o < 0) { t = 'e'; } }
+    else continue;
+    out.push({ date, amt, t, memo, pay: t === 'e' ? mp.p : '', cat: '', key: 'c:' + date + '|' + t + amt + '|' + norm(memo), src: 'csv' });
+  }
+  finishCand(out);
+}
+
+// ---------- パスコードロック ----------
+let PIN = '', LMODE = 'unlock', LFIRST = '', LNEXT = null;
+$('#keys').innerHTML = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'c', '0', 'b'].map(k => k === 'c' ? '<button class="t" data-k="c" id="kCancel">キャンセル</button>' : k === 'b' ? '<button class="t" data-k="b" aria-label="1文字消す">消す</button>' : `<button data-k="${k}">${k}</button>`).join('');
+const dots = () => { $('#dots').innerHTML = [...Array(6)].map((_, i) => `<i class="${i < PIN.length ? 'on' : ''}"></i>`).join(''); };
+function showLock(mode, msg) {
+  LMODE = mode; PIN = ''; dots(); $('#lerr').textContent = '';
+  $('#lmsg').textContent = msg || { unlock: 'パスコードを入力', set1: '新しい6桁のパスコード', set2: 'もう一度入力してください', verify: '今のパスコードを入力' }[mode];
+  $('#kCancel').style.visibility = mode === 'unlock' ? 'hidden' : 'visible';
+  $('#lock').hidden = false;
+}
+const hideLock = () => { $('#lock').hidden = true; };
+function failWait() { try { const f = JSON.parse(LS.get('ms:fail') || '{}'); return f.until && f.until > Date.now() ? f.until : 0; } catch (_) { return 0; } }
+function addFail() { let f = {}; try { f = JSON.parse(LS.get('ms:fail') || '{}'); } catch (_) {} f.n = (f.n || 0) + 1; if (f.n >= 5) f.until = Date.now() + Math.min(15 * 60e3, 30e3 * 2 ** (f.n - 5)); LS.set('ms:fail', JSON.stringify(f)); }
+$('#keys').addEventListener('click', async e => {
+  const b = e.target.closest('[data-k]'); if (!b) return; const k = b.dataset.k;
+  if (k === 'c') { hideLock(); return; }
+  if (k === 'b') { PIN = PIN.slice(0, -1); dots(); return; }
+  if (PIN.length >= 6) return;
+  PIN += k; dots();
+  if (PIN.length < 6) return;
+  const pin = PIN;
+  if (LMODE === 'unlock' || LMODE === 'verify') {
+    const w = failWait(); if (w) { PIN = ''; dots(); $('#lerr').textContent = Math.ceil((w - Date.now()) / 1000) + '秒後にもう一度お試しください'; return; }
+    $('#lerr').textContent = '確認中…';
+    try {
+      const o = JSON.parse(LS.get('ms:enc')), salt = ub64(o.salt), key = await derive(pin, salt), txt = await decrypt(key, o);
+      LS.del('ms:fail');
+      if (LMODE === 'unlock') { KEY = key; SALT = salt; D = normalize(JSON.parse(txt)); hideLock(); document.body.classList.remove('locked'); start(); }
+      else { hideLock(); const n = LNEXT; LNEXT = null; if (n) n(); }
+    } catch (_) { addFail(); PIN = ''; dots(); $('#lerr').textContent = 'パスコードが違います'; }
+  } else if (LMODE === 'set1') { LFIRST = pin; showLock('set2'); }
+  else if (LMODE === 'set2') {
+    if (pin !== LFIRST) { showLock('set1', '一致しませんでした。もう一度新しいパスコードを入力'); return; }
+    $('#lerr').textContent = '設定中…';
+    SALT = crypto.getRandomValues(new Uint8Array(16)); KEY = await derive(pin, SALT); await flush();
+    hideLock(); renderSet(); toast('パスコードロックをオンにしました');
+  }
+});
+$('#lSet').addEventListener('click', () => { if (!crypto.subtle) return toast('この環境では暗号化を使えません（https で開いてください）'); showLock('set1'); });
+$('#lChg').addEventListener('click', () => { LNEXT = () => showLock('set1'); showLock('verify'); });
+$('#lDel').addEventListener('click', () => { LNEXT = async () => { KEY = null; SALT = null; await flush(); renderSet(); toast('ロックを解除しました'); }; showLock('verify'); });
+let hidAt = 0;
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden) { hidAt = Date.now(); if (D) flush(); if (KEY) document.body.classList.add('cover'); return; }
+  document.body.classList.remove('cover');
+  if (KEY && D && Date.now() - hidAt >= (D.set.lockMin ?? 1) * 60e3) {
+    await flushing; D = null; KEY = null; closeForm(); closeImport(); document.body.classList.add('locked'); showLock('unlock'); return;
+  }
+  if (D) { if (applyFixed()) toast('固定費を自動で記録しました'); render(); }
+  updateMarket();
+});
+window.addEventListener('pagehide', () => { if (D) flush(); });
+
+// ---------- 起動 ----------
+let PERSIST = false, lastDay = today();
+function start() {
+  S.cur = periodOf(today()); S.sample = !D.items.length;
+  $('#wCat').innerHTML = catOpts('e');
+  const n = applyFixed(); render(); if (n) toast('固定費を' + n + '件、自動で記録しました');
+  updateMarket();
+}
+setInterval(() => { if (D && today() !== lastDay) { lastDay = today(); applyFixed(); render(); } }, 60e3);
+(async () => { try { if (navigator.storage && navigator.storage.persist) PERSIST = await navigator.storage.persisted() || await navigator.storage.persist(); } catch (_) {} })();
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register('sw.js').then(r => {
+    r.addEventListener('updatefound', () => { const w = r.installing; w && w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) toast('新しいバージョンがあります', () => location.reload(), '更新する'); }); });
+  }).catch(() => {});
+}
+if (LS.get('ms:enc')) { document.body.classList.add('locked'); showLock('unlock'); }
+else {
+  let d = null; try { d = JSON.parse(LS.get('ms:data') || 'null'); } catch (_) {}
+  D = normalize(d || loadV1());
+  start();
+}
+}
