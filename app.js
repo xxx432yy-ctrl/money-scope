@@ -1,7 +1,7 @@
 /* Money Scope — 端末内だけで動く家計簿。記録は localStorage（任意で AES-GCM 暗号化）にのみ保存し、外部へは送信しない。 */
 'use strict';
 {
-const VER = '1.10.0';
+const VER = '1.10.1';
 
 // ---------- 小さな道具 ----------
 const $ = s => document.querySelector(s);
@@ -1294,8 +1294,15 @@ function showLock(mode, msg) {
 const hideLock = () => { $('#lock').hidden = true; };
 function failWait() { try { const f = JSON.parse(LS.get('ms:fail') || '{}'); return f.until && f.until > Date.now() ? f.until : 0; } catch (_) { return 0; } }
 function addFail() { let f = {}; try { f = JSON.parse(LS.get('ms:fail') || '{}'); } catch (_) {} f.n = (f.n || 0) + 1; if (f.n >= 5) f.until = Date.now() + Math.min(15 * 60e3, 30e3 * 2 ** (f.n - 5)); LS.set('ms:fail', JSON.stringify(f)); }
-$('#keys').addEventListener('click', async e => {
+// 連続で押しても拡大されないよう、指が触れた瞬間に反応させ、ダブルタップの拡大を止める
+let keyPtr = false;
+$('#keys').addEventListener('touchend', e => { if (e.target.closest('[data-k]')) e.preventDefault(); }, { passive: false });
+$('#keys').addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') { keyPtr = true; setTimeout(() => { keyPtr = false; }, 700); e.preventDefault(); onKey(e); } });
+$('#keys').addEventListener('click', e => { if (keyPtr) { keyPtr = false; return; } onKey(e); });
+$('#lock').addEventListener('dblclick', e => e.preventDefault());
+async function onKey(e) {
   const b = e.target.closest('[data-k]'); if (!b) return; const k = b.dataset.k;
+  if (navigator.vibrate) try { navigator.vibrate(8); } catch (_) {}
   if (k === 'c') { hideLock(); return; }
   if (k === 'b') { PIN = PIN.slice(0, -1); dots(); return; }
   if (PIN.length >= 6) return;
@@ -1318,7 +1325,7 @@ $('#keys').addEventListener('click', async e => {
     SALT = crypto.getRandomValues(new Uint8Array(16)); KEY = await derive(pin, SALT); await flush();
     hideLock(); renderSet(); toast('パスコードロックをオンにしました');
   }
-});
+}
 $('#lSet').addEventListener('click', () => { if (!crypto.subtle) return toast('この環境では暗号化を使えません（https で開いてください）'); showLock('set1'); });
 $('#lChg').addEventListener('click', () => { LNEXT = () => showLock('set1'); showLock('verify'); });
 $('#lDel').addEventListener('click', () => { LNEXT = async () => { KEY = null; SALT = null; await flush(); renderSet(); toast('ロックを解除しました'); }; showLock('verify'); });
