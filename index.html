@@ -38,8 +38,10 @@
       <div class="card tile"><span class="lab" id="t1L">今日あと</span><span class="v" id="t1V"></span><span class="s" id="t1S"></span></div>
       <div class="card tile"><span class="lab" id="t2L">月末の見込み</span><span class="v" id="t2V"></span><span class="s" id="t2S"></span></div>
     </div>
+    <div class="card paycard" id="payCard" hidden></div>
     <button class="card hometip" id="homeTip" hidden></button>
     <div class="chips2" id="payBk"></div>
+    <div class="chips2" id="whoBk" hidden></div>
     <div id="preW" hidden><h2>ワンタップ記録</h2><div class="strip" id="presets"></div></div>
     <div class="card"><div class="h2r"><h2>カテゴリ</h2><button class="lnk" id="catMore" hidden>すべて</button></div><div id="cats"></div></div>
     <div class="card col2">
@@ -84,10 +86,12 @@
 
   <section class="view setw" id="v-set" hidden>
     <details class="grp" id="grpFree" open><summary>自由に使えるお金</summary><div class="in">
-      <div class="grid2">
-        <div><label class="flab" for="sInc">月の手取り</label><input class="inp r" id="sInc" inputmode="numeric" placeholder="280,000"></div>
-        <div><label class="flab" for="sSave">先取り貯金</label><input class="inp r" id="sSave" inputmode="numeric" placeholder="30,000"></div>
-      </div>
+      <span class="flab">月の手取り（給料ごと）</span>
+      <div id="incList"></div>
+      <button type="button" class="lnk" id="incAdd">＋ もう1人の給料を追加</button>
+      <p class="p">共働きで給料日が別なら、それぞれ入れてください。ホームに「次の給料日まで使えるお金」が出ます。</p>
+      <div class="note inch2" id="incHint" hidden></div>
+      <label class="flab" for="sSave">先取り貯金</label><input class="inp r" id="sSave" inputmode="numeric" placeholder="30,000">
       <p class="p" id="sIncHint"></p>
       <div class="eq" id="freeCalc" style="margin-top:10px"></div>
     </div></details>
@@ -210,6 +214,7 @@
       <div id="payw"><label class="flab" for="fpay">支払い方法</label><select class="inp" id="fpay"></select></div>
     </div>
     <label class="flab" for="fmemo">メモ</label><input class="inp" id="fmemo" maxlength="60" placeholder="例：スーパー、ランチ">
+    <div id="whoW" hidden><span class="flab">使った人</span><div class="chips" id="fwho"></div></div>
     <div id="fSplitW"><div id="fSplit"></div><p class="rsum" id="fSRest" hidden></p><button type="button" class="lnk" id="fSAdd">＋ カテゴリを分ける</button></div>
     <div id="fOpts">
       <label class="chk"><input type="checkbox" id="fPre">ワンタップに登録</label>

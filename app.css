@@ -340,3 +340,31 @@ button,a,label,select,input,textarea,summary{touch-action:manipulation}
 .lock,.guide{touch-action:manipulation;-webkit-user-select:none;user-select:none}
 .lock input,.guide input{-webkit-user-select:auto;user-select:auto}
 button{-webkit-tap-highlight-color:transparent}
+/* 給料が複数（1.11） */
+.inch,.incr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr) 76px 32px;gap:6px;align-items:center}
+.inch{font-size:12px;color:var(--mute);margin:2px 0 4px;padding:0 4px}
+.incr{margin-bottom:6px}
+.incr .inp{padding:0 10px;font-size:16px}
+.incr .x{width:32px;height:40px}
+.inch2{box-shadow:none;background:var(--pn);margin:8px 0;align-items:flex-start;flex-direction:column}
+.inch2 .brow{margin:0;gap:6px}
+.eq .eqs{font-size:13px}
+.paycard{display:flex;flex-direction:column;gap:4px;padding:14px 16px}
+.paycard .h2r{margin:0}
+.pnx{font-size:14px;color:var(--mute)}
+.pnx b{color:var(--ink);font-weight:700}
+.pv{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.pv .lab{flex-basis:100%}
+.pv .v{font-size:clamp(22px,6.4vw,28px);font-weight:700;letter-spacing:-.02em}
+.pv .s{font-size:13px;color:var(--mute)}
+.pnote{font-size:12px;color:var(--mute);margin:0}
+.pstl{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.pst{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--mute);background:var(--pn);border-radius:999px;padding:4px 10px}
+.pst i{width:8px;height:8px;border-radius:50%;border:1.5px solid var(--mute)}
+.pst.on i{background:var(--sl);border-color:var(--sl)}
+.pst b{color:var(--ink);font-weight:600}
+.cd .dn{position:relative}
+.pdot{position:absolute;top:-1px;right:-7px;width:6px;height:6px;border-radius:50%;background:var(--sl)}
+#whoBk{align-items:center}
+#whoW{margin-top:10px}
+.gtwo{margin-top:12px}

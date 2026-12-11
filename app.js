@@ -1,7 +1,7 @@
 /* Money Scope — 端末内だけで動く家計簿。記録は localStorage（任意で AES-GCM 暗号化）にのみ保存し、外部へは送信しない。 */
 'use strict';
 {
-const VER = '1.10.1';
+const VER = '1.11.0';
 
 // ---------- 小さな道具 ----------
 const $ = s => document.querySelector(s);
@@ -63,6 +63,9 @@ function normalize(d) {
   o.set.sd = Math.min(28, Math.max(1, Number(o.set.sd) || 1));
   o.set.hh = Math.min(4, Math.max(0, Number(o.set.hh) || 0)); o.set.lines = Math.min(9, Math.max(1, Number(o.set.lines) || 1));
   o.set.income = Math.max(0, Number(o.set.income) || 0); o.set.save = Math.max(0, Number(o.set.save) || 0);
+  if (!Array.isArray(o.set.incomes)) o.set.incomes = o.set.income > 0 ? [{ id: 'inc1', n: '', amt: o.set.income, day: o.set.sd }] : [];
+  o.set.incomes = o.set.incomes.filter(x => x && typeof x === 'object').slice(0, 4).map((x, i) => ({ id: String(x.id || 'inc' + (i + 1)), n: String(x.n || '').slice(0, 10), amt: Math.max(0, Number(x.amt) || 0), day: Math.min(31, Math.max(1, Number(x.day) || 1)) }));
+  if (o.set.incomes.length) o.set.income = o.set.incomes.reduce((t, x) => t + x.amt, 0);
   for (const k of ['items', 'fixed', 'presets', 'rules', 'wish', 'seen']) if (!Array.isArray(o[k])) o[k] = [];
   for (const k of ['fixedDone', 'memo', 'csvMaps', 'tips', 'pcat']) if (!o[k] || typeof o[k] !== 'object' || Array.isArray(o[k])) o[k] = {};
   if (!o.started && o.items.length) o.started = o.items.reduce((m, x) => x.date < m ? x.date : m, o.items[0].date);
@@ -203,6 +206,35 @@ function applyFixed() {
 const planned = (f, p) => !f.off && (f.from <= mk(p.to) || p.to >= today());
 const fixedPlan = p => D.fixed.filter(f => f.t === 'e' && planned(f, p)).reduce((s, f) => s + f.amt, 0);
 
+// ---------- 給料が複数ある世帯（夫婦の給料日が別など） ----------
+const incs = () => (D.set.incomes || []);
+const incOn = () => incs().filter(x => x.amt > 0);
+const incName = x => x.n || ('給料' + (incs().indexOf(x) + 1));
+const multi = () => incOn().length >= 2;
+const whoName = id => { const x = id && incs().find(y => y.id === id); return x ? incName(x) : ''; };
+function syncInc() { if (incs().length) D.set.income = incs().reduce((t, x) => t + x.amt, 0); }
+// 期間 p の中で「毎月 day 日」にあたる日付
+function dayIn(day, p) {
+  for (const m of [mk(p.from), mk(p.to)]) { const d = m + '-' + pad(Math.min(day, dim(m))); if (d >= p.from && d <= p.to) return d; }
+  return null;
+}
+// 次の給料日までに使えるお金
+function payInfo(c) {
+  if (!multi() || !c.isCur || S.sample) return null;
+  const T = today(), p = c.p;
+  const pays = incOn().map(x => ({ ...x, name: incName(x), date: dayIn(x.day, p) })).filter(x => x.date).sort((a, b) => a.date.localeCompare(b.date));
+  const got = pays.filter(x => x.date <= T), next = pays.find(x => x.date > T);
+  if (!next) return null;
+  const days = dnum(next.date) - dnum(T), recv = got.reduce((t, x) => t + x.amt, 0);
+  if (!got.length) return { next, days, recv, pays, avail: null };
+  const fixDue = D.fixed.filter(f => f.t === 'e' && planned(f, p)).reduce((t, f) => { const d = dayIn(f.day, p); return t + (d && d < next.date ? f.amt : 0); }, 0);
+  const saveShare = c.income ? Math.round(c.saving * recv / c.income) : 0;
+  const spent = c.a.filter(x => x.t === 'e' && x.src !== 'fixed' && x.date <= T).reduce((t, x) => t + x.amt, 0);
+  const cash = recv - fixDue - saveShare - spent, freeLeft = c.free - spent;
+  const avail = Math.min(cash, freeLeft);
+  return { next, days, recv, pays, avail, perDay: avail / days, fixDue, saveShare, byCash: cash < freeLeft };
+}
+
 // ---------- 期間の計算（予算・日割り・予測） ----------
 function calc(m) {
   const p = per(m), a = itemsIn(p), T = today(), days = pDays(p);
@@ -261,7 +293,7 @@ const ICMAP = [[/外食|飲み|酒|カフェ|コーヒー/, 'coffee'], [/食|飯
   [/衣|服|ファッション/, 'shirt'], [/交際|贈|プレゼント|冠婚|祝/, 'gift'], [/保険/, 'shield'], [/美容|コスメ|ヘア|ペット/, 'heart'], [/賞与|ボーナス/, 'star'], [/副|投資|配当|利息/, 'up'], [/給|給料|収入/, 'yen'], [/その他/, 'dots']];
 const icKey = (cat, t) => { const s = String(cat || ''); const m = ICMAP.find(([re]) => re.test(s)); return m ? m[1] : t === 'i' ? 'yen' : 'tag'; };
 const icon = (cat, t, size = 20) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[icKey(cat, t)]}</svg>`;
-const itemRow = x => `<button class="it" data-id="${esc(x.id)}"><span class="ic" style="--c:${catColor(x)}" title="${esc(x.cat)}">${icon(x.cat, x.t)}</span><span class="m"><b>${esc(x.memo || x.cat)}</b><small>${esc([x.cat, x.pay, SRC[x.src]].filter(Boolean).join(' · '))}</small></span><span class="num ${x.t === 'e' ? '' : 'inc'}">${x.t === 'e' ? '' : '+'}${yen(x.amt)}</span></button>`;
+const itemRow = x => `<button class="it" data-id="${esc(x.id)}"><span class="ic" style="--c:${catColor(x)}" title="${esc(x.cat)}">${icon(x.cat, x.t)}</span><span class="m"><b>${esc(x.memo || x.cat)}</b><small>${esc([x.cat, x.pay, multi() ? whoName(x.who) : '', SRC[x.src]].filter(Boolean).join(' · '))}</small></span><span class="num ${x.t === 'e' ? '' : 'inc'}">${x.t === 'e' ? '' : '+'}${yen(x.amt)}</span></button>`;
 const short = v => v >= 10000 ? (Math.round(v / 1000) / 10) + '万' : Math.round(v).toLocaleString('ja-JP');
 
 function renderHeader() {
@@ -307,8 +339,13 @@ function renderHome() {
   const tl = renderTips(), ts = tl.reduce((t, x) => t + x.save, 0);
   $('#homeTip').hidden = !tl.length;
   $('#homeTip').innerHTML = tl.length ? `<span><b>見直し提案 ${tl.length}件</b><small><span class="good">年 最大${yen(Math.round(ts * 12 / 100) * 100)}</span> · ${esc(tl[0].title)}${tl.length > 1 ? ' ほか' : ''}</small></span><span class="r">›</span>` : '';
+  renderPayCard(c);
   const pays = ['カード', '電子マネー', '現金', '口座引落'].filter(k => c.byPay[k]);
   $('#payBk').innerHTML = pays.map(k => `<span class="pill">${esc(k)} <b class="num" style="color:var(--ink)">${yen(c.byPay[k])}</b></span>`).join('');
+  const wb = {}; if (multi()) for (const x of c.a) if (x.t === 'e' && x.src !== 'fixed') { const k = whoName(x.who) || '共通'; wb[k] = (wb[k] || 0) + x.amt; }
+  const wk = ['共通', ...incOn().map(incName)].filter(k => wb[k]);
+  $('#whoBk').hidden = wk.length < 2 && !(wk.length === 1 && wk[0] !== '共通');
+  $('#whoBk').innerHTML = wk.length ? '<span class="lab">使った人</span>' + wk.map(k => `<span class="pill">${esc(k)} <b class="num" style="color:var(--ink)">${yen(wb[k])}</b></span>`).join('') : '';
   $('#preW').hidden = !D.presets.length;
   $('#presets').innerHTML = D.presets.map(p => `<button data-pre="${esc(p.id)}">${esc(p.memo || p.cat)}<small>${p.amt ? yen(p.amt) : '金額を入力'}</small></button>`).join('');
   const by = {}; for (const x of c.a) if (x.t === 'e') by[x.cat] = (by[x.cat] || 0) + x.amt;
@@ -324,6 +361,19 @@ function renderHome() {
     || `<p class="empty">${q ? '見つかりません' : '右下の ＋ から記録しましょう'}</p>`;
 }
 
+function renderPayCard(c) {
+  const el = $('#payCard'), q = payInfo(c);
+  el.hidden = !q; if (!q) return;
+  const dd = md(q.next.date) + '（' + ['日', '月', '火', '水', '木', '金', '土'][wday(q.next.date)] + '）';
+  const tl = q.pays.map(x => `<span class="pst ${x.date <= today() ? 'on' : ''}"><i></i>${Number(x.date.slice(8))}日 ${esc(x.name)}<b class="num">${yen(x.amt)}</b></span>`).join('');
+  el.innerHTML = `<div class="h2r"><span class="lab">次の給料日</span><span class="pnx"><b>${dd} ${esc(q.next.name)}</b> · あと${q.days}日</span></div>`
+    + (q.avail == null
+      ? `<p class="p" style="margin:6px 0 0">月の開始日を給料日にそろえると、次の給料日まで使えるお金を表示します。</p><button class="lnk" id="goSd">設定する ›</button>`
+      : `<div class="pv"><span class="lab">それまでに使えるお金</span><span class="v num ${q.avail < 0 ? 'exp' : ''}">${yen(q.avail)}</span><span class="s">1日 ${yen(Math.max(0, q.perDay))}</span></div>`
+        + (q.byCash ? `<p class="pnote">入金済み${yen(q.recv)}から${q.fixDue ? '固定費' + yen(q.fixDue) + '・' : ''}貯金分を引いた額</p>` : ''))
+    + `<div class="pstl">${tl}</div>`;
+}
+
 function renderCal() {
   const c = calc(S.cur), p = c.p, T = today(), start = dnum(p.from), end = dnum(p.to);
   const by = {}; for (const x of c.a) if (x.t === 'e' && x.src !== 'fixed') by[x.date] = (by[x.date] || 0) + x.amt;
@@ -331,11 +381,12 @@ function renderCal() {
   let h = ['日', '月', '火', '水', '木', '金', '土'].map((w, i) => `<div class="wd ${i === 0 ? 'su' : i === 6 ? 'sa' : ''}">${w}</div>`).join('');
   for (let i = 0; i < wday(p.from); i++) h += '<div class="cd pad0"></div>';
   let zero = 0, past = 0;
+  const payD = {}; if (!S.sample) for (const x of incOn()) { const d = dayIn(x.day, p); if (d) (payD[d] = payD[d] || []).push(incName(x)); }
   for (let n = start; n <= end; n++) {
     const d = dstr(n), v = by[d] || 0, fu = d > T, r = c.daily ? v / c.daily : (v ? 1 : 0);
     const lv = !v ? '' : r < .5 ? 'l1' : r <= 1 ? 'l2' : r < 2 ? 'l3' : 'l4';
     if (!fu) { past++; if (!v) zero++; }
-    h += `<button class="cd ${lv} ${!v && !fu ? 'z' : ''} ${fu ? 'fu' : ''} ${d === T ? 'td' : ''} ${d === S.calSel ? 'sel' : ''}" data-d="${d}" aria-label="${dlabel(d)} 支出${yen(v + (fixBy[d] || 0))}"><span class="dn">${Number(d.slice(8))}</span><span class="dv">${fu ? '' : v ? short(v) : '0'}</span></button>`;
+    h += `<button class="cd ${lv} ${!v && !fu ? 'z' : ''} ${fu ? 'fu' : ''} ${d === T ? 'td' : ''} ${d === S.calSel ? 'sel' : ''}" data-d="${d}" aria-label="${dlabel(d)} 支出${yen(v + (fixBy[d] || 0))}${payD[d] ? ' 給料日 ' + payD[d].join('・') : ''}"><span class="dn">${Number(d.slice(8))}${payD[d] ? '<i class="pdot"></i>' : ''}</span><span class="dv">${fu ? '' : v ? short(v) : '0'}</span></button>`;
   }
   $('#cal').innerHTML = h;
   $('#calKpi').innerHTML = `<div><span class="lab">支出ゼロの日</span><span class="num good">${zero}日</span></div><div><span class="lab">1日平均</span><span class="num">${yen(past ? c.varSpent / past : 0)}</span></div>`;
@@ -403,7 +454,7 @@ function detectSubs() {
 }
 function renderSubs() {
   const s = detectSubs(), tot = s.reduce((t, x) => t + x.yearly, 0);
-  $('#subs').innerHTML = s.length ? `<p class="p">年間 <b class="num exp" style="font-size:17px">${yen(tot)}</b></p>` + s.map((x, i) => `<div class="sub"><span><b>${esc(x.name)}</b><small>月 ${yen(x.amt)} · ${esc(x.cat)}</small></span><span class="r"><span class="num">年 ${yen(x.yearly)}</span>${x.fixed ? '<small>固定費</small>' : `<br><button class="btn sm" data-sub="${i}">固定費に登録</button>`}</span></div>`).join('')
+  $('#subs').innerHTML = s.length ? `<p class="p">年間 <b class="num exp" style="font-size:17px">${yen(tot)}</b></p>` + s.map((x, i) => `<div class="eqs"><span><b>${esc(x.name)}</b><small>月 ${yen(x.amt)} · ${esc(x.cat)}</small></span><span class="r"><span class="num">年 ${yen(x.yearly)}</span>${x.fixed ? '<small>固定費</small>' : `<br><button class="btn sm" data-sub="${i}">固定費に登録</button>`}</span></div>`).join('')
     : '<p class="empty">見つかっていません</p>';
   $('#subs').dataset.json = JSON.stringify(s);
 }
@@ -638,7 +689,12 @@ function quickAdd(p) {
   toast('記録しました：' + (x.memo || x.cat) + ' ' + yen(x.amt), () => { removeIds([x.id]); save(); render(); });
 }
 
-const F = { t: 'e', cat: null, edit: null, touched: false, after: null, splits: [] };
+const F = { t: 'e', cat: null, edit: null, touched: false, after: null, splits: [], who: '' };
+function renderWho() {
+  const on = multi(); $('#whoW').hidden = !on; if (!on) return;
+  if (F.who && !incs().some(x => x.id === F.who)) F.who = '';
+  $('#fwho').innerHTML = [{ id: '', n: '共通' }, ...incOn().map(x => ({ id: x.id, n: incName(x) }))].map(o => `<button type="button" data-w="${esc(o.id)}" aria-pressed="${o.id === F.who}">${esc(o.n)}</button>`).join('');
+}
 function fRest() { return digits($('#famt').value) - F.splits.reduce((s, x) => s + (x.amt || 0), 0); }
 function fRestText() { const p = $('#fSRest'); if (!p) return; const r = fRest(); p.hidden = !F.splits.length; p.className = 'rsum' + (r < 0 ? ' exp' : ''); p.textContent = r < 0 ? '分けた金額が合計を ' + yen(-r) + ' 超えています' : '残り ' + yen(r) + ' は「' + F.cat + '」'; }
 function renderFSplit() {
@@ -665,6 +721,7 @@ function openForm(x, opts = {}) {
   $('#fpay').value = x && x.pay && PAY.includes(x.pay) ? x.pay : (LS.get('ms:pay') || '電子マネー');
   $('#fdate').value = x && x.date ? x.date : (T >= p.from && T <= p.to ? T : (T > p.to ? p.to : p.from));
   $('#fdel').hidden = !real; $('#fOpts').hidden = !!real; $('#fPre').checked = false; $('#fFix').checked = false;
+  F.who = x && x.id ? x.who || '' : x && x.who != null ? x.who : (LS.get('ms:who') || ''); renderWho();
   $('#ferr').textContent = ''; $('#toast').hidden = true; fillCats(); $('#scrim').hidden = false;
   if (!x || !x.amt) setTimeout(() => $('#famt').focus(), 60);
 }
@@ -674,6 +731,7 @@ $('#tI').addEventListener('click', () => { F.t = 'i'; fillCats(); });
 $('#fcat').addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (b) { F.cat = b.dataset.c; F.touched = true; fillCats(); } });
 $('#fmemo').addEventListener('change', () => { if (!F.touched && !F.edit) { F.cat = catOf($('#fmemo').value, F.t); fillCats(); } });
 $('#fcancel').addEventListener('click', closeForm);
+$('#fwho').addEventListener('click', e => { const b = e.target.closest('[data-w]'); if (b) { F.who = b.dataset.w; renderWho(); } });
 $('#scrim').addEventListener('click', e => { if (e.target.id === 'scrim') closeForm(); });
 $('#famt').addEventListener('input', e => { const v = toHalf(e.target.value).replace(/[^\d]/g, ''); e.target.value = v ? Number(v).toLocaleString('ja-JP') : ''; fRestText(); });
 $('#fSAdd').addEventListener('click', () => { const used = new Set([F.cat, ...F.splits.map(s => s.cat)]); F.splits.push({ cat: D.set.exp.map(x => x.n).find(n => !used.has(n)) || F.cat, amt: 0 }); renderFSplit(); const a = document.querySelectorAll('[data-fsa]'); a[a.length - 1]?.focus(); });
@@ -695,7 +753,9 @@ $('#form').addEventListener('submit', e => {
   const grp = sp.length ? (old && old.grp) || newId() : old && old.grp;
   const x = { id: old ? old.id : newId(), t: F.t, cat: main.cat, amt: main.amt, date, pay: F.t === 'e' ? $('#fpay').value : '', memo, ts: old ? old.ts || Date.now() : Date.now() };
   if (old && old.src) x.src = old.src; if (old && old.fid) x.fid = old.fid; if (grp) x.grp = grp;
-  const extra = sp.map(s => ({ id: newId(), t: 'e', cat: s.cat, amt: s.amt, date, pay: x.pay, memo, ts: Date.now() + 1, ...(old && old.src ? { src: old.src } : {}), grp }));
+  if (multi() && F.who) x.who = F.who; else if (!multi() && old && old.who) x.who = old.who;
+  if (multi()) LS.set('ms:who', F.who);
+  const extra = sp.map(s => ({ id: newId(), t: 'e', cat: s.cat, amt: s.amt, date, pay: x.pay, memo, ts: Date.now() + 1, ...(old && old.src ? { src: old.src } : {}), ...(x.who ? { who: x.who } : {}), grp }));
   if (memo) learn(memo, F.cat);
   if (!old && $('#fPre').checked) { D.presets.push({ id: newId(), t: F.t, amt, cat: F.cat, pay: x.pay, memo }); if (D.presets.length > 16) D.presets.shift(); }
   if (!old && $('#fFix').checked) {
@@ -725,7 +785,8 @@ document.querySelector('.tabs').addEventListener('click', e => { const b = e.tar
 $('#q').addEventListener('input', e => { S.q = e.target.value; renderHome(); });
 $('#homeNote').addEventListener('click', e => { if (e.target.id === 'gobk') { S.view = 'set'; render(); const d = $('#dljson').closest('details'); d.open = true; d.scrollIntoView(); } });
 $('#catMore').addEventListener('click', () => { S.catAll = !S.catAll; renderHome(); });
-$('#eqWrap').addEventListener('click', e => { if (e.target.closest('#goFree')) { S.view = 'set'; render(); const d = $('#grpFree'); d.open = true; d.scrollIntoView(); setTimeout(() => $('#sInc').focus(), 100); } });
+$('#payCard').addEventListener('click', e => { if (e.target.id === 'goSd') { S.view = 'set'; render(); const d = $('#grpFree'); d.open = true; d.scrollIntoView(); } });
+$('#eqWrap').addEventListener('click', e => { if (e.target.closest('#goFree')) { S.view = 'set'; render(); const d = $('#grpFree'); d.open = true; d.scrollIntoView(); setTimeout(() => document.querySelector('[data-ia]')?.focus(), 100); } });
 $('#cal').addEventListener('click', e => { const b = e.target.closest('[data-d]'); if (b) { S.calSel = b.dataset.d; renderCal(); } });
 $('#calAdd').addEventListener('click', () => openForm({ t: 'e', date: S.calSel }));
 $('#rm6').addEventListener('click', () => { S.rmode = '6m'; render(); });
@@ -739,16 +800,19 @@ $('#subs').addEventListener('click', e => {
 });
 
 // ---------- 初回ガイド ----------
-const G = { step: 0, inc: 0, save: 0, sd: 1, hh: 0, lines: 1, fixed: [] };
+const G = { step: 0, inc: 0, save: 0, sd: 1, hh: 0, lines: 1, fixed: [], two: false, inc2: 0, d2: 10, n1: '', n2: '' };
 const G_FIXED = () => [['家賃', '住居', '口座引落'], ['スマホ', '通信', 'カード'], ['ネット回線', '通信', 'カード'], ['保険', '保険', '口座引落'], ['サブスク', '娯楽', 'カード']]
   .map(([memo, cat, pay]) => ({ memo, cat: D.set.exp.some(c => c.n === cat) ? cat : (D.set.exp[0] || {}).n || 'その他', pay, amt: 0, day: 27 }));
 const G_STEPS = 5;
 function openGuide() {
-  Object.assign(G, { step: 0, inc: D.set.income || 0, save: D.set.save || 0, sd: sd(), hh: D.set.hh || 0, lines: D.set.lines || 1, fixed: G_FIXED() });
+  const L = incOn();
+  Object.assign(G, { step: 0, inc: L.length ? L[0].amt : D.set.income || 0, save: D.set.save || 0, sd: sd(), hh: D.set.hh || 0, lines: D.set.lines || 1, fixed: G_FIXED(),
+    two: L.length > 1, inc2: L[1] ? L[1].amt : 0, d2: L[1] ? L[1].day : 10, n1: L[0] ? L[0].n : '', n2: L[1] ? L[1].n : '' });
   $('#guide').hidden = false; renderGuide();
 }
 const gNum = (id, v, ph) => `<input class="inp r num" id="${id}" inputmode="numeric" value="${v ? Number(v).toLocaleString('ja-JP') : ''}" placeholder="${ph}">`;
-const gFree = () => G.inc - G.fixed.reduce((s, f) => s + (f.amt || 0), 0) - G.save;
+const gInc = () => G.inc + (G.two ? G.inc2 : 0);
+const gFree = () => gInc() - G.fixed.reduce((s, f) => s + (f.amt || 0), 0) - G.save;
 function renderGuide() {
   const s = G.step, dots = `<div class="gdots">${[...Array(G_STEPS)].map((_, i) => `<i class="${i === s ? 'on' : i < s ? 'done' : ''}"></i>`).join('')}</div>`;
   let h = '';
@@ -757,9 +821,16 @@ function renderGuide() {
     <li>${icon('保険', 'e', 22)}<span><b>記録はこのiPhoneの中だけ</b>外部に送ったり、誰かが見たりすることはありません</span></li>
     <li>${icon('その他', 'e', 22)}<span><b>設定は1分</b>あとからいつでも変えられます</span></li></ul>`;
   if (s === 1) h = `<h2>毎月の手取りは？</h2><p class="p">給与明細の「差引支給額」（振り込まれる金額）です。家計全体で管理する場合は、世帯の合計を入れてください。</p>
-    <label class="flab" for="gInc">月の手取り</label>${gNum('gInc', G.inc, '280,000')}
-    <label class="flab" for="gSave">先取り貯金（毎月残したい金額）</label>${gNum('gSave', G.save, '30,000')}
-    <label class="flab" for="gSd">給料日（この日から1か月で集計します）</label><select class="inp" id="gSd">${[...Array(28)].map((_, i) => `<option value="${i + 1}"${i + 1 === G.sd ? ' selected' : ''}>${i + 1}日${i === 0 ? '（月初め）' : ''}</option>`).join('')}</select>`;
+    ${G.two ? `<div class="gtwo"><label class="flab" for="gN1">1人目</label><input class="inp" id="gN1" value="${esc(G.n1)}" maxlength="10" placeholder="名前（例：夫）"></div>` : ''}
+    <div class="grid2"><div><label class="flab" for="gInc">月の手取り</label>${gNum('gInc', G.inc, '280,000')}</div>
+    <div><label class="flab" for="gSd">給料日</label><select class="inp" id="gSd">${[...Array(28)].map((_, i) => `<option value="${i + 1}"${i + 1 === G.sd ? ' selected' : ''}>${i + 1}日${i === 0 ? '（月初め）' : ''}</option>`).join('')}</select></div></div>
+    ${G.two ? `<div class="gtwo"><label class="flab" for="gN2">2人目</label><input class="inp" id="gN2" value="${esc(G.n2)}" maxlength="10" placeholder="名前（例：妻）"></div>
+    <div class="grid2"><div><label class="flab" for="gInc2">月の手取り</label>${gNum('gInc2', G.inc2, '200,000')}</div>
+    <div><label class="flab" for="gD2">給料日</label><select class="inp" id="gD2">${dayOpts(G.d2)}</select></div></div>
+    <p class="p">1人目の給料日から1か月で集計します。ホームに「次の給料日まで使えるお金」が出ます。</p>
+    <button type="button" class="lnk" id="gTwo">2人目を削除</button>`
+    : `<p class="p">この日から1か月で集計します。</p><button type="button" class="lnk" id="gTwo">＋ 共働きの場合：2人目の給料を追加</button>`}
+    <label class="flab" for="gSave">先取り貯金（毎月残したい金額）</label>${gNum('gSave', G.save, '30,000')}`;
   if (s === 2) h = `<h2>毎月の固定費は？</h2><p class="p">金額を入れたものだけ登録され、毎月その日に自動で記録されます。わからないものは空欄のままで大丈夫です。</p>
     <div class="gfx">${G.fixed.map((f, i) => `<div class="gfr"><span class="ci" style="--c:${catColor({ t: 'e', cat: f.cat })}">${icon(f.cat, 'e', 15)}</span><input class="inp" data-gm="${i}" value="${esc(f.memo)}" maxlength="30" aria-label="名前"><input class="inp r num" data-ga="${i}" inputmode="numeric" value="${f.amt ? f.amt.toLocaleString('ja-JP') : ''}" placeholder="金額" aria-label="金額"><select class="inp" data-gd="${i}" aria-label="引き落とし日">${[...Array(31)].map((_, d) => `<option value="${d + 1}"${d + 1 === f.day ? ' selected' : ''}>${d === 30 ? '末日' : d + 1 + '日'}</option>`).join('')}</select></div>`).join('')}</div>
     <button type="button" class="lnk" id="gAddF">＋ 固定費を追加</button>`;
@@ -767,7 +838,8 @@ function renderGuide() {
     <div class="grid2"><div><label class="flab" for="gHh">世帯人数</label><select class="inp" id="gHh"><option value="0">答えない</option>${[1, 2, 3, 4].map(n => `<option value="${n}"${n === G.hh ? ' selected' : ''}>${n === 4 ? '4人以上' : n + '人'}</option>`).join('')}</select></div>
     <div><label class="flab" for="gLines">スマホの回線数</label><select class="inp" id="gLines">${[1, 2, 3, 4, 5, 6].map(n => `<option${n === G.lines ? ' selected' : ''}>${n}</option>`).join('')}</select></div></div>`;
   if (s === 4) { const fx = G.fixed.reduce((t, f) => t + (f.amt || 0), 0), fr = gFree();
-    h = `<h2>準備ができました</h2>` + (G.inc ? `<div class="eq gsum"><span>手取り</span><span class="num">${yen(G.inc)}</span><span>固定費</span><span class="num">−${yen(fx)}</span><span>先取り貯金</span><span class="num">−${yen(G.save)}</span><span class="tot">自由に使えるお金</span><span class="num tot">${yen(fr)}</span></div>
+    const two = G.two && G.inc2 ? `<span class="eqs">　${esc(G.n1 || '1人目')}</span><span class="num eqs">${yen(G.inc)}</span><span class="eqs">　${esc(G.n2 || '2人目')}</span><span class="num eqs">${yen(G.inc2)}</span>` : '';
+    h = `<h2>準備ができました</h2>` + (gInc() ? `<div class="eq gsum"><span>手取り</span><span class="num">${yen(gInc())}</span>${two}<span>固定費</span><span class="num">−${yen(fx)}</span><span>先取り貯金</span><span class="num">−${yen(G.save)}</span><span class="tot">自由に使えるお金</span><span class="num tot">${yen(fr)}</span></div>
       <p class="p">1か月で自由に使えるのは <b class="num">${yen(fr)}</b>、1日あたり約 <b class="num">${yen(fr / 30)}</b> です。使った分はホームの「＋」から記録しましょう。</p>`
       : '<p class="p">手取りはあとから「設定 → 自由に使えるお金」で入れられます。</p>')
       + `<div class="gpass">${icon('保険', 'e', 22)}<span><b>パスコードロック（おすすめ）</b>6桁のパスコードで記録を暗号化し、アプリを離れると自動でロックします。</span></div>`; }
@@ -780,13 +852,15 @@ function renderGuide() {
 }
 function gCollect() {
   const v = id => $('#' + id) ? digits($('#' + id).value) : null;
-  if (G.step === 1) { G.inc = v('gInc'); G.save = v('gSave'); G.sd = Number($('#gSd').value) || 1; }
+  if (G.step === 1) { G.inc = v('gInc'); G.save = v('gSave'); G.sd = Number($('#gSd').value) || 1;
+    if (G.two) { G.inc2 = v('gInc2'); G.d2 = Number($('#gD2').value) || 10; G.n1 = $('#gN1').value.trim().slice(0, 10); G.n2 = $('#gN2').value.trim().slice(0, 10); } }
   if (G.step === 3) { G.hh = Number($('#gHh').value) || 0; G.lines = Number($('#gLines').value) || 1; }
 }
 function finishGuide(lock) {
   gCollect();
   const T = today(), cm = mk(T);
-  D.set.income = G.inc || 0; D.set.save = G.save || 0; D.set.sd = G.sd; D.set.hh = G.hh; D.set.lines = G.lines;
+  const L = []; if (G.inc) L.push({ id: newId(), n: G.two ? G.n1 : '', amt: G.inc, day: G.sd }); if (G.two && G.inc2) L.push({ id: newId(), n: G.n2, amt: G.inc2, day: G.d2 });
+  D.set.incomes = L; D.set.income = gInc() || 0; D.set.save = G.save || 0; D.set.sd = G.sd; D.set.hh = G.hh; D.set.lines = G.lines;
   for (const f of G.fixed) if (f.amt > 0) D.fixed.push({ id: newId(), t: 'e', amt: f.amt, cat: f.custom ? catOf(f.memo, 'e') : f.cat, pay: f.pay, memo: (f.memo || f.cat).slice(0, 30), day: f.day, from: cm });
   D.onboarded = T; S.cur = periodOf(T);
   const n = applyFixed(); save();
@@ -804,7 +878,7 @@ $('#gBody').addEventListener('input', e => {
   if (t.dataset.gm != null) { const f = G.fixed[+t.dataset.gm]; f.memo = t.value; }
 });
 $('#gBody').addEventListener('change', e => { const t = e.target; if (t.dataset.gd != null) G.fixed[+t.dataset.gd].day = Number(t.value); });
-$('#gBody').addEventListener('click', e => { if (e.target.id === 'gAddF') { gCollect(); G.fixed.push({ memo: '', cat: catOf('', 'e'), pay: 'カード', amt: 0, day: 27, custom: true }); renderGuide(); const a = document.querySelectorAll('[data-gm]'); a[a.length - 1]?.focus(); } });
+$('#gBody').addEventListener('click', e => { if (e.target.id === 'gTwo') { gCollect(); G.two = !G.two; renderGuide(); if (G.two) $('#gN1')?.focus(); return; } if (e.target.id === 'gAddF') { gCollect(); G.fixed.push({ memo: '', cat: catOf('', 'e'), pay: 'カード', amt: 0, day: 27, custom: true }); renderGuide(); const a = document.querySelectorAll('[data-gm]'); a[a.length - 1]?.focus(); } });
 $('#gAgain').addEventListener('click', openGuide);
 
 // ---------- 見直し提案の操作 ----------
@@ -866,15 +940,37 @@ $('#fDay').innerHTML = [...Array(31)].map((_, i) => `<option value="${i + 1}">�
 $('#fPay').innerHTML = PAY.map(p => `<option>${p}</option>`).join('');
 function freeSet() {
   const c = calc(periodOf(today()));
-  if (document.activeElement !== $('#sInc')) $('#sInc').value = D.set.income ? D.set.income.toLocaleString('ja-JP') : '';
+  if (!$('#incList').children.length) renderIncList();
   if (document.activeElement !== $('#sSave')) $('#sSave').value = D.set.save ? D.set.save.toLocaleString('ja-JP') : '';
   const fixInc = D.fixed.filter(f => !f.off && f.t === 'i').reduce((s, f) => s + f.amt, 0);
   $('#sIncHint').textContent = !D.set.income && fixInc ? '未入力なら固定費の収入 ' + yen(fixInc) + ' を使います' : '固定費は「固定費」に登録した支出の合計です';
-  $('#freeCalc').innerHTML = c.freeOn ? `<span>手取り</span><span class="num">${yen(c.income)}</span><span>固定費</span><span class="num">−${yen(c.fixPart)}</span><span>先取り貯金</span><span class="num">−${yen(c.saving)}</span><span class="tot">自由に使えるお金</span><span class="num tot ${c.free < 0 ? 'exp' : ''}">${yen(c.free)}</span>` : '';
+  const days = [...new Set(incOn().map(x => x.day))].filter(d => d <= 28 && d !== sd()).sort((a, b) => a - b);
+  $('#incHint').hidden = !multi() || incOn().some(x => x.day === sd()) || !days.length;
+  $('#incHint').innerHTML = `<span>月の開始日（いま${sd()}日）を給料日にそろえると、給料日ごとの残りがわかりやすくなります</span><span class="brow">${days.map(d => `<button type="button" class="btn sm" data-sdset="${d}">${d}日にする</button>`).join('')}</span>`;
+  $('#incAdd').hidden = incs().length >= 4;
+  $('#incAdd').textContent = incs().filter(x => x.amt > 0).length >= 1 ? '＋ もう1人の給料を追加' : '＋ 給料を追加';
+  const ms = $('#incList').querySelectorAll('.incr').length; if (ms !== Math.max(1, incs().length)) renderIncList();
+  const parts = multi() ? incOn().map(x => `<span class="eqs">　${esc(incName(x))}（${x.day === 31 ? '末日' : x.day + '日'}）</span><span class="num eqs">${yen(x.amt)}</span>`).join('') : '';
+  $('#freeCalc').innerHTML = c.freeOn ? `<span>手取り</span><span class="num">${yen(c.income)}</span>${parts}<span>固定費</span><span class="num">−${yen(c.fixPart)}</span><span>先取り貯金</span><span class="num">−${yen(c.saving)}</span><span class="tot">自由に使えるお金</span><span class="num tot ${c.free < 0 ? 'exp' : ''}">${yen(c.free)}</span>` : '';
 }
-for (const id of ['#sInc', '#sSave']) {
-  $(id).addEventListener('input', e => { const v = digits(e.target.value); e.target.value = v ? v.toLocaleString('ja-JP') : ''; D.set[id === '#sInc' ? 'income' : 'save'] = v; freeSet(); save(); });
+$('#sSave').addEventListener('input', e => { const v = digits(e.target.value); e.target.value = v ? v.toLocaleString('ja-JP') : ''; D.set.save = v; freeSet(); save(); });
+const dayOpts = sel => [...Array(31)].map((_, d) => `<option value="${d + 1}"${d + 1 === sel ? ' selected' : ''}>${d === 30 ? '末日' : d + 1 + '日'}</option>`).join('');
+function renderIncList() {
+  const L = incs().length ? incs() : [{ id: '', n: '', amt: 0, day: sd() }];
+  $('#incList').innerHTML = `<div class="inch"><span>名前</span><span>手取り</span><span>給料日</span><span></span></div>` + L.map((x, i) => `<div class="incr"><input class="inp" data-in="${i}" value="${esc(x.n)}" maxlength="10" placeholder="${i ? '例：妻' : '例：夫'}" aria-label="名前"><input class="inp r num" data-ia="${i}" inputmode="numeric" value="${x.amt ? x.amt.toLocaleString('ja-JP') : ''}" placeholder="280,000" aria-label="手取り"><select class="inp" data-iday="${i}" aria-label="給料日">${dayOpts(x.day)}</select><button type="button" class="x" data-ix="${i}" aria-label="削除"${L.length < 2 ? ' hidden' : ''}>×</button></div>`).join('');
 }
+const incAt = i => { if (!incs().length) D.set.incomes = [{ id: newId(), n: '', amt: 0, day: sd() }]; return D.set.incomes[i]; };
+$('#incList').addEventListener('input', e => {
+  const t = e.target, i = +(t.dataset.in ?? t.dataset.ia ?? -1); if (i < 0) return;
+  const x = incAt(i);
+  if (t.dataset.in != null) x.n = t.value.trim().slice(0, 10);
+  else { const v = digits(t.value); t.value = v ? v.toLocaleString('ja-JP') : ''; x.amt = v; }
+  syncInc(); freeSet(); save();
+});
+$('#incList').addEventListener('change', e => { const t = e.target; if (t.dataset.iday == null) return; incAt(+t.dataset.iday).day = Number(t.value) || 1; freeSet(); save(); });
+$('#incList').addEventListener('click', e => { const b = e.target.closest('[data-ix]'); if (!b) return; D.set.incomes.splice(+b.dataset.ix, 1); syncInc(); renderIncList(); freeSet(); save(); });
+$('#incAdd').addEventListener('click', () => { incAt(0); D.set.incomes.push({ id: newId(), n: '', amt: 0, day: 10 }); renderIncList(); freeSet(); save(); const a = document.querySelectorAll('[data-in]'); a[a.length - 1]?.focus(); });
+$('#incHint').addEventListener('click', e => { const b = e.target.closest('[data-sdset]'); if (!b) return; D.set.sd = Number(b.dataset.sdset); $('#sd').value = String(D.set.sd); S.cur = periodOf(today()); save(); render(); toast('月の開始日を ' + D.set.sd + ' 日にしました'); });
 $('#sd').addEventListener('change', e => { D.set.sd = Number(e.target.value); S.cur = periodOf(today()); save(); render(); toast('月の開始日を ' + D.set.sd + ' 日にしました'); });
 $('#carry').addEventListener('change', e => { D.set.carry = e.target.checked; save(); });
 $('#lMin').addEventListener('change', e => { D.set.lockMin = Number(e.target.value); save(); });
