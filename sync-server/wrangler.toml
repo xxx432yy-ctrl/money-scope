@@ -1,5 +1,6 @@
 name = "money-scope-sync"
 main = "worker.js"
+account_id = "cf1a6ecded90589c7e390d60d7f09e8e"
 compatibility_date = "2025-06-01"
 workers_dev = true
 

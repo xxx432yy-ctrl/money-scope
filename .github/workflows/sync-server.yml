@@ -1,0 +1,26 @@
+# 共有サーバー（sync-server/）を Cloudflare に公開する。
+# リポジトリの Settings → Secrets and variables → Actions に CLOUDFLARE_API_TOKEN を登録して使う。
+name: 共有サーバーを公開
+on:
+  push:
+    branches: [main]
+    paths: ['sync-server/**', '.github/workflows/sync-server.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 公開
+        working-directory: sync-server
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "CLOUDFLARE_API_TOKEN が未登録です"; exit 1; fi
+          npx --yes wrangler@4 deploy 2>&1 | tee deploy.log
+          echo "SYNC_URL: $(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' deploy.log | head -1)"
