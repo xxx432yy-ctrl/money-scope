@@ -65,6 +65,7 @@ iPhoneにインストールするには、このフォルダを一度HTTPSのURL
 ## 共有サーバー（sync-server/）
 - Cloudflare Workers + Durable Objects（無料枠）で動く中継サーバーです。受け取るのは暗号文だけで、鍵は招待コードの中にしかありません。
 - 公開・更新：`sync-server/` で `npx wrangler deploy`（Cloudflareのアカウントが必要）。
-- 公開したアドレスを app.js の `SYNC_URL` と index.html の CSP（connect-src）に入れると、アプリに「夫婦で共有」が表示されます。
+- 公開先：https://money-scope-sync.xxx-432-yy.workers.dev （app.js の `SYNC_URL` と index.html の CSP（connect-src）に設定済み）
+- GitHubの main に sync-server/ の変更を入れると、GitHub Actions（.github/workflows/sync-server.yml）が自動で公開します。トークンはリポジトリの Secrets（CLOUDFLARE_API_TOKEN）にあります。
 - `wrangler.toml` の `ALLOWED_ORIGINS` に、アプリを置いている場所（GitHub Pages）を入れます。それ以外のページからの通信は断ります。
 

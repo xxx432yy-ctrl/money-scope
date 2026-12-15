@@ -1,7 +1,7 @@
 /* Money Scope — 端末内だけで動く家計簿。記録は localStorage（任意で AES-GCM 暗号化）にのみ保存し、外部へは送信しない。 */
 'use strict';
 {
-const VER = '1.12.1';
+const VER = '1.13.0';
 
 // ---------- 小さな道具 ----------
 const $ = s => document.querySelector(s);
@@ -1446,7 +1446,7 @@ window.addEventListener('pagehide', () => { if (D) flush(); });
 // ---------- 夫婦で共有（自動同期・エンドツーエンド暗号化） ----------
 // 共有サーバーが受け取るのは、この端末で暗号化したデータだけ。暗号の鍵は招待コードの中にしかなく、サーバーには送らない。
 // 記録・固定費などは1件ずつ「新しく変更したほうが勝つ」方式で合流する。端末ごとの設定（ロックまでの時間・バックアップ日）は共有しない。
-const SYNC_URL = 'https://money-scope-sync.REPLACE_ME.workers.dev';
+const SYNC_URL = 'https://money-scope-sync.xxx-432-yy.workers.dev';
 const SYNC_ON = !/REPLACE_ME/.test(SYNC_URL);
 const SY = { key: null, keyFor: '', ticking: false, last: 0, err: '', members: [], invite: null, joinOpen: false, timer: null };
 const SY_ARR = { i: 'items', f: 'fixed', p: 'presets', w: 'wish' };
