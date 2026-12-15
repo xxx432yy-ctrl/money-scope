@@ -245,8 +245,10 @@ code{font-family:ui-monospace,Menlo,monospace;font-size:13px;background:var(--pn
 body.locked .top,body.locked main,body.locked .fab,body.locked .tabs{display:none!important}
 body.cover main,body.cover .top{filter:blur(20px)}
 
-#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(152px + env(safe-area-inset-bottom,0px));z-index:10;background:var(--ink);color:var(--card);padding:10px 16px;border-radius:14px;display:flex;gap:14px;align-items:center;max-width:calc(100% - 32px);font-size:15px;box-shadow:0 8px 24px rgb(0 0 0/.18)}
-#toast button{background:none;border:0;color:inherit;font-weight:700;min-height:36px;white-space:nowrap;text-decoration:underline}
+#toast{position:fixed;left:16px;right:16px;margin:0 auto;width:fit-content;max-width:480px;bottom:calc(152px + env(safe-area-inset-bottom,0px));z-index:10;background:var(--ink);color:var(--card);padding:8px 8px 8px 18px;border-radius:16px;display:flex;gap:10px;align-items:center;font-size:15px;line-height:1.4;box-shadow:0 8px 24px rgb(0 0 0/.22)}
+#toast #tmsg{flex:1;min-width:0;padding:4px 0}
+#toast[hidden]{display:none}
+#toast button{flex:none;background:color-mix(in srgb,var(--card) 16%,transparent);border:0;border-radius:10px;color:inherit;font-weight:700;font-size:15px;min-height:40px;padding:0 14px;white-space:nowrap}
 @media(prefers-reduced-motion:reduce){.meter i{transition:none}}
 
 /* 見直し提案 */

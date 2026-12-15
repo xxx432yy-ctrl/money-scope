@@ -1,7 +1,7 @@
 /* Money Scope — 端末内だけで動く家計簿。記録は localStorage（任意で AES-GCM 暗号化）にのみ保存し、外部へは送信しない。 */
 'use strict';
 {
-const VER = '1.12.0';
+const VER = '1.12.1';
 
 // ---------- 小さな道具 ----------
 const $ = s => document.querySelector(s);
