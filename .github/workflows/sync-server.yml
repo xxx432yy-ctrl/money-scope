@@ -23,8 +23,15 @@ jobs:
         run: |
           set -o pipefail
           # 貼り付け時に改行や余分な文字が入っても、トークンの行だけを使う
-          CLOUDFLARE_API_TOKEN=$(printf '%s\n' "$RAW_TOKEN" | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | grep -E '^[A-Za-z0-9_-]{30,}$' | head -1 || true)
-          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "CLOUDFLARE_API_TOKEN にトークンの行が見つかりません（行数: $(printf '%s\n' "$RAW_TOKEN" | grep -c .)）"; exit 1; fi
+          CLEAN=$(printf '%s\n' "$RAW_TOKEN" | tr -d '\r')
+          # 「curl ... -H "Authorization: Bearer トークン"」の形で登録されていても取り出す
+          CLOUDFLARE_API_TOKEN=$(printf '%s\n' "$CLEAN" | grep -oE 'Bearer[[:space:]]+[A-Za-z0-9_.-]+' | head -1 | sed -E 's/^Bearer[[:space:]]+//' || true)
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then CLOUDFLARE_API_TOKEN=$(printf '%s\n' "$CLEAN" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | grep -E '^[A-Za-z0-9_.-]{20,}$' | head -1 || true); fi
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "CLOUDFLARE_API_TOKEN にトークンが見つかりません。各行の文字数と形:"
+            printf '%s\n' "$CLEAN" | while IFS= read -r l; do echo "  ${#l}文字 curl:$(case "$l" in *curl*) echo あり;; *) echo なし;; esac) 空白:$(case "$l" in *' '*) echo あり;; *) echo なし;; esac)"; done
+            exit 1
+          fi
           echo "::add-mask::$CLOUDFLARE_API_TOKEN"
           export CLOUDFLARE_API_TOKEN
           npx --yes wrangler@4 deploy 2>&1 | tee deploy.log
