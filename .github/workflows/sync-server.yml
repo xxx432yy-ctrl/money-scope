@@ -19,8 +19,13 @@ jobs:
       - name: 公開
         working-directory: sync-server
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          RAW_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
-          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "CLOUDFLARE_API_TOKEN が未登録です"; exit 1; fi
+          set -o pipefail
+          # 貼り付け時に改行や余分な文字が入っても、トークンの行だけを使う
+          CLOUDFLARE_API_TOKEN=$(printf '%s\n' "$RAW_TOKEN" | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | grep -E '^[A-Za-z0-9_-]{30,}$' | head -1 || true)
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "CLOUDFLARE_API_TOKEN にトークンの行が見つかりません（行数: $(printf '%s\n' "$RAW_TOKEN" | grep -c .)）"; exit 1; fi
+          echo "::add-mask::$CLOUDFLARE_API_TOKEN"
+          export CLOUDFLARE_API_TOKEN
           npx --yes wrangler@4 deploy 2>&1 | tee deploy.log
           echo "SYNC_URL: $(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' deploy.log | head -1)"
