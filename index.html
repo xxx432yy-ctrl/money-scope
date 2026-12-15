@@ -27,6 +27,7 @@
 <main class="pad">
   <section class="view" id="v-home">
     <div id="homeNote" hidden></div>
+    <div class="note" id="syncNote" hidden></div>
     <div class="card hero">
       <div class="lab" id="bigLab">自由に使えるお金</div>
       <div class="big" id="big">¥0</div>
@@ -95,6 +96,7 @@
       <p class="p" id="sIncHint"></p>
       <div class="eq" id="freeCalc" style="margin-top:10px"></div>
     </div></details>
+    <details class="grp" id="grpSync" hidden><summary>夫婦で共有<small id="ysum"></small></summary><div class="in" id="syncBox"></div></details>
     <details class="grp"><summary>見直し提案<small id="tsum"></small></summary><div class="in">
       <div class="grid2">
         <div><label class="flab" for="sHh">世帯人数</label><select class="inp" id="sHh"><option value="0">未設定</option><option value="1">1人</option><option value="2">2人</option><option value="3">3人</option><option value="4">4人以上</option></select></div>

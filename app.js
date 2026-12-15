@@ -1,7 +1,7 @@
 /* Money Scope — 端末内だけで動く家計簿。記録は localStorage（任意で AES-GCM 暗号化）にのみ保存し、外部へは送信しない。 */
 'use strict';
 {
-const VER = '1.11.0';
+const VER = '1.12.0';
 
 // ---------- 小さな道具 ----------
 const $ = s => document.querySelector(s);
@@ -68,6 +68,8 @@ function normalize(d) {
   if (o.set.incomes.length) o.set.income = o.set.incomes.reduce((t, x) => t + x.amt, 0);
   for (const k of ['items', 'fixed', 'presets', 'rules', 'wish', 'seen']) if (!Array.isArray(o[k])) o[k] = [];
   for (const k of ['fixedDone', 'memo', 'csvMaps', 'tips', 'pcat']) if (!o[k] || typeof o[k] !== 'object' || Array.isArray(o[k])) o[k] = {};
+  if (o._sync && (typeof o._sync !== 'object' || !o._sync.room)) delete o._sync;
+  if (o._sync) { const y = o._sync; for (const k of ['h', 't']) if (!y[k] || typeof y[k] !== 'object') y[k] = {}; if (!Array.isArray(y.q)) y.q = []; y.seq = Number(y.seq) || 0; }
   if (!o.started && o.items.length) o.started = o.items.reduce((m, x) => x.date < m ? x.date : m, o.items[0].date);
   o.items = o.items.filter(x => x && /^\d{4}-\d{2}-\d{2}$/.test(x.date)).map(x => ({ ...x, id: String(x.id || newId()), t: x.t === 'i' ? 'i' : 'e', amt: Math.abs(Number(x.amt)) || 0, cat: String(x.cat || 'その他') }));
   return o;
@@ -116,6 +118,7 @@ function save() { clearTimeout(saveT); saveT = setTimeout(flush, 250); }
 function flush() {
   clearTimeout(saveT);
   if (!D) return flushing;
+  if (typeof syCollect === 'function' && syCollect()) syLater(1200);
   const txt = JSON.stringify(D), key = KEY, salt = SALT;
   flushing = flushing.then(async () => {
     let ok;
@@ -194,7 +197,7 @@ function applyFixed() {
       const date = m + '-' + pad(Math.min(f.day, dim(m))), key = f.id + '|' + m;
       if (date <= T && !D.fixedDone[key]) {
         D.fixedDone[key] = 1;
-        D.items.push({ id: newId(), t: f.t, amt: f.amt, cat: f.cat, date, pay: f.t === 'e' ? f.pay : '', memo: f.memo, ts: Date.now(), src: 'fixed', fid: f.id });
+        D.items.push({ id: 'fx' + f.id + '_' + m, t: f.t, amt: f.amt, cat: f.cat, date, pay: f.t === 'e' ? f.pay : '', memo: f.memo, ts: Date.now(), src: 'fixed', fid: f.id });
         n++;
       }
       m = shiftM(m, 1);
@@ -307,7 +310,7 @@ function renderHeader() {
 const CC = ['#e8833a', '#3d8fd1', '#8a63d2', '#d65286', '#2a9d8f', '#c9a227', '#6c7a89', '#a0694b', '#55a630', '#c0392b', '#1f7a8c', '#9b59b6', '#7f8c8d'];
 function catColor(x) { if (x.t === 'i') return 'var(--sl)'; const i = D.set.exp.findIndex(c => c.n === x.cat); return CC[(i < 0 ? 12 : i) % CC.length]; }
 function renderHome() {
-  const c = calc(S.cur), T = today();
+  const c = calc(S.cur), T = today(); renderSyncNote();
   const lb = D.lastbk, old = !S.sample && D.items.length > 0 && (!lb || dnum(T) - dnum(lb) > 30);
   const note = $('#homeNote');
   note.hidden = !(S.sample || old);
@@ -636,7 +639,7 @@ const dateOf = ts => { const d = new Date(ts); return d.getFullYear() + '-' + pa
 
 function catOpts(t, sel) { return (t === 'i' ? D.set.inc : D.set.exp.map(c => c.n)).map(n => `<option${n === sel ? ' selected' : ''}>${esc(n)}</option>`).join(''); }
 function renderSet() {
-  freeSet();
+  freeSet(); renderSync();
   $('#sd').value = String(sd()); $('#carry').checked = !!D.set.carry; $('#lMin').value = String(D.set.lockMin ?? 1);
   $('#bsum').textContent = '合計 ' + yen(budget());
   $('#ecats').innerHTML = D.set.exp.map((c, i) => `<div class="srow"><span>${esc(c.n)}</span><input class="inp r num" inputmode="numeric" data-b="${i}" value="${c.b || ''}" aria-label="${esc(c.n)}の予算"><button class="x" data-dc="${i}" aria-label="${esc(c.n)}を削除">×</button></div>`).join('');
@@ -819,7 +822,8 @@ function renderGuide() {
   if (s === 0) h = `<div class="ghero"><img src="icon-192.png" alt="" width="84" height="84"><h2>Money Scope へようこそ</h2><p>今月あといくら自由に使えるかを、ひと目でわかるようにする家計簿です。</p></div>
     <ul class="gpts"><li>${icon('収入', 'i', 22)}<span><b>自由に使えるお金がすぐわかる</b>手取りから固定費と貯金を引いた残りを表示します</span></li>
     <li>${icon('保険', 'e', 22)}<span><b>記録はこのiPhoneの中だけ</b>外部に送ったり、誰かが見たりすることはありません</span></li>
-    <li>${icon('その他', 'e', 22)}<span><b>設定は1分</b>あとからいつでも変えられます</span></li></ul>`;
+    <li>${icon('その他', 'e', 22)}<span><b>設定は1分</b>あとからいつでも変えられます</span></li></ul>
+    ${SYNC_ON ? '<button type="button" class="lnk gjoin" id="gJoin">家族から招待コードをもらった方はこちら</button>' : ''}`;
   if (s === 1) h = `<h2>毎月の手取りは？</h2><p class="p">給与明細の「差引支給額」（振り込まれる金額）です。家計全体で管理する場合は、世帯の合計を入れてください。</p>
     ${G.two ? `<div class="gtwo"><label class="flab" for="gN1">1人目</label><input class="inp" id="gN1" value="${esc(G.n1)}" maxlength="10" placeholder="名前（例：夫）"></div>` : ''}
     <div class="grid2"><div><label class="flab" for="gInc">月の手取り</label>${gNum('gInc', G.inc, '280,000')}</div>
@@ -878,7 +882,7 @@ $('#gBody').addEventListener('input', e => {
   if (t.dataset.gm != null) { const f = G.fixed[+t.dataset.gm]; f.memo = t.value; }
 });
 $('#gBody').addEventListener('change', e => { const t = e.target; if (t.dataset.gd != null) G.fixed[+t.dataset.gd].day = Number(t.value); });
-$('#gBody').addEventListener('click', e => { if (e.target.id === 'gTwo') { gCollect(); G.two = !G.two; renderGuide(); if (G.two) $('#gN1')?.focus(); return; } if (e.target.id === 'gAddF') { gCollect(); G.fixed.push({ memo: '', cat: catOf('', 'e'), pay: 'カード', amt: 0, day: 27, custom: true }); renderGuide(); const a = document.querySelectorAll('[data-gm]'); a[a.length - 1]?.focus(); } });
+$('#gBody').addEventListener('click', e => { if (e.target.id === 'gJoin') { $('#guide').hidden = true; openSyncSet(true); setTimeout(() => $('#yName')?.focus(), 150); return; } if (e.target.id === 'gTwo') { gCollect(); G.two = !G.two; renderGuide(); if (G.two) $('#gN1')?.focus(); return; } if (e.target.id === 'gAddF') { gCollect(); G.fixed.push({ memo: '', cat: catOf('', 'e'), pay: 'カード', amt: 0, day: 27, custom: true }); renderGuide(); const a = document.querySelectorAll('[data-gm]'); a[a.length - 1]?.focus(); } });
 $('#gAgain').addEventListener('click', openGuide);
 
 // ---------- 見直し提案の操作 ----------
@@ -1016,7 +1020,7 @@ async function saveFile(name, text, type) {
 $('#dlcsv').addEventListener('click', () => saveFile('moneyscope-' + today() + '.csv', csv(), 'text/csv'));
 $('#dljson').addEventListener('click', async () => {
   const body = { v: 2, app: 'moneyscope', saved: today() };
-  const snap = { ...D, lastbk: today() };
+  const snap = { ...D, lastbk: today(), _sync: undefined };
   if (KEY) body.enc = await encrypt(KEY, SALT, JSON.stringify(snap)); else body.data = snap;
   if (await saveFile('moneyscope-backup-' + today() + '.json', JSON.stringify(body), 'application/json')) { D.lastbk = today(); save(); renderSet(); }
 });
@@ -1039,7 +1043,9 @@ $('#rsb').addEventListener('click', async () => {
   } catch (_) { return toast(d.enc ? 'パスコードが違います' : '復元できませんでした'); }
   if (!data) return toast('バックアップの形式が正しくありません');
   pending = null; $('#rsb').hidden = true; $('#rsPinW').hidden = true;
-  D = normalize(data); S.sample = !D.items.length; applyFixed(); save(); render(); toast('復元しました');
+  if (D._sync && D._sync.st === 'ok' && !confirm('共有中です。復元した内容は相手の端末にも反映されます。続けますか？')) return;
+  const keep = D._sync; delete data._sync;
+  D = normalize(data); if (keep) D._sync = keep; S.sample = !D.items.length; applyFixed(); save(); render(); toast('復元しました');
 });
 
 // ---------- 取り込み（通知・受信箱・CSV） ----------
@@ -1432,10 +1438,234 @@ document.addEventListener('visibilitychange', async () => {
   if (KEY && D && Date.now() - hidAt >= (D.set.lockMin ?? 1) * 60e3) {
     await flushing; D = null; KEY = null; closeForm(); closeImport(); document.body.classList.add('locked'); showLock('unlock'); return;
   }
-  if (D) { if (applyFixed()) toast('固定費を自動で記録しました'); render(); }
+  if (D) { if (applyFixed()) toast('固定費を自動で記録しました'); render(); syTick(); }
   updateMarket();
 });
 window.addEventListener('pagehide', () => { if (D) flush(); });
+
+// ---------- 夫婦で共有（自動同期・エンドツーエンド暗号化） ----------
+// 共有サーバーが受け取るのは、この端末で暗号化したデータだけ。暗号の鍵は招待コードの中にしかなく、サーバーには送らない。
+// 記録・固定費などは1件ずつ「新しく変更したほうが勝つ」方式で合流する。端末ごとの設定（ロックまでの時間・バックアップ日）は共有しない。
+const SYNC_URL = 'https://money-scope-sync.REPLACE_ME.workers.dev';
+const SYNC_ON = !/REPLACE_ME/.test(SYNC_URL);
+const SY = { key: null, keyFor: '', ticking: false, last: 0, err: '', members: [], invite: null, joinOpen: false, timer: null };
+const SY_ARR = { i: 'items', f: 'fixed', p: 'presets', w: 'wish' };
+const SY_OBJ = ['rules', 'memo', 'tips', 'pcat', 'csvMaps', 'seen', 'onboarded', 'started'];
+const u64 = u => b64(u).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const d64 = s => ub64(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4));
+const rnd = n => u64(crypto.getRandomValues(new Uint8Array(n)));
+const fnv = s => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(36) + s.length.toString(36); };
+const syS = () => D && D._sync;
+const syLive = () => { const s = syS(); return !!(s && s.st === 'ok' && !s.init); };
+
+async function syKey() {
+  const s = syS(); if (SY.key && SY.keyFor === s.sec) return SY.key;
+  const base = await crypto.subtle.importKey('raw', d64(s.sec), 'HKDF', false, ['deriveKey']);
+  SY.key = await crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: new TextEncoder().encode('moneyscope-sync-v1') }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  SY.keyFor = s.sec; return SY.key;
+}
+const zip = async (b, f) => new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(f)).arrayBuffer());
+async function seal(obj) {
+  let b = new TextEncoder().encode(JSON.stringify(obj)), z = 'p';
+  if (self.CompressionStream) { b = await zip(b, new CompressionStream('gzip')); z = 'z'; }
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(syS().room) }, await syKey(), b);
+  return z + '.' + u64(iv) + '.' + u64(new Uint8Array(ct));
+}
+async function unseal(s) {
+  const [z, iv, ct] = String(s).split('.');
+  let b = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: d64(iv), additionalData: new TextEncoder().encode(syS().room) }, await syKey(), d64(ct)));
+  if (z === 'z') b = await zip(b, new DecompressionStream('gzip'));
+  return JSON.parse(new TextDecoder().decode(b));
+}
+async function syApi(act, body, method) {
+  const s = syS(), m = method || (body ? 'POST' : 'GET');
+  const r = await fetch(SYNC_URL + '/v1/r/' + s.room + '/' + act + (m === 'GET' && body ? '?' + new URLSearchParams(body) : ''), {
+    method: m, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer',
+    headers: { ...(s.tk ? { authorization: 'Bearer ' + s.tk } : {}), ...(m !== 'GET' ? { 'content-type': 'application/json' } : {}) },
+    body: m !== 'GET' ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(j.e || 'http'); e.code = j.e; e.status = r.status; throw e; }
+  return j;
+}
+
+// 共有する単位（キー → 値）
+function syUnits() {
+  const u = {};
+  for (const [p, n] of Object.entries(SY_ARR)) for (const x of D[n]) u[p + ':' + x.id] = x;
+  for (const k in D.fixedDone) u['fd:' + k] = D.fixedDone[k];
+  const { lockMin, ...set } = D.set; u.set = set;
+  for (const k of SY_OBJ) if (D[k] != null) u[k] = D[k];
+  return u;
+}
+function syPut(k, v) {
+  const i = k.indexOf(':'), p = i < 0 ? k : k.slice(0, i), id = i < 0 ? '' : k.slice(i + 1);
+  if (SY_ARR[p]) { const a = D[SY_ARR[p]], j = a.findIndex(x => x.id === id); if (v == null) { if (j >= 0) a.splice(j, 1); } else if (v && typeof v === 'object') { if (j >= 0) a[j] = v; else a.push(v); } }
+  else if (p === 'fd') { if (v == null) delete D.fixedDone[id]; else D.fixedDone[id] = v; }
+  else if (k === 'set') { if (v && typeof v === 'object') D.set = { ...v, lockMin: D.set.lockMin }; }
+  else if (SY_OBJ.includes(k)) D[k] = v == null ? (blank()[k] ?? null) : v;
+}
+// 新しいほうを採用（同時刻なら内容で決める＝どの端末でも同じ結果）
+function syApply(k, v, t, gone) {
+  const s = syS(), lt = s.t[k] || 0, h = v == null ? '' : fnv(JSON.stringify(v));
+  if (lt > t || (lt === t && (s.h[k] || '') >= h)) return false;
+  syPut(k, v); s.t[k] = t; if (v == null) delete s.h[k]; else s.h[k] = h; gone.add(k);
+  return true;
+}
+// この端末の変更を集める（保存のたびに呼ばれる）
+function syCollect() {
+  if (!syLive()) return 0;
+  const s = syS(), u = syUnits(), now = Date.now(); let n = 0;
+  const add = (k, v) => { s.q = s.q.filter(o => o.k !== k); s.q.push({ k, v, t: now }); s.t[k] = now; n++; };
+  for (const k in u) { const h = fnv(JSON.stringify(u[k])); if (s.h[k] !== h) { s.h[k] = h; add(k, u[k]); } }
+  for (const k in s.h) if (!(k in u)) { delete s.h[k]; add(k, null); }
+  return n;
+}
+async function syPush() {
+  const s = syS();
+  while (syLive() && s.q.length) {
+    const batch = s.q.slice(0, 300), ct = await seal({ d: s.id, ops: batch });
+    await syApi('push', { ct });
+    const sent = new Set(batch); s.q = s.q.filter(o => !sent.has(o));
+  }
+}
+async function syPull() {
+  const s = syS(), gone = new Set(); let more = true, n = 0, r;
+  while (more) {
+    r = await syApi('pull', { after: s.seq }, 'GET');
+    if (r.snap) { const o = await unseal(r.snap.ct); for (const k in o.t) n += syApply(k, k in o.u ? o.u[k] : null, o.t[k], gone); s.seq = r.snap.seq; }
+    for (const op of r.ops) { const o = await unseal(op.ct); if (o.d !== s.id) for (const x of o.ops) n += syApply(x.k, x.v, x.t, gone); s.seq = op.seq; }
+    more = r.ops.length >= 200;
+  }
+  if (gone.size) s.q = s.q.filter(o => !gone.has(o.k));
+  SY.members = await Promise.all(r.members.map(async m => ({ ...m, name: await unseal(m.nm).catch(() => '（名前を読めません）') })));
+  if (s.init) {
+    // 参加した直後：相手の記録を取り込んだうえで、この端末にしかない記録（明細・固定費など）だけを共有に加える
+    const u = syUnits();
+    for (const k in u) if (!(k in s.h)) { const p = k.split(':')[0]; if (!(s.merge && (SY_ARR[p] || p === 'fd') && !(k in s.t))) s.h[k] = fnv(JSON.stringify(u[k])); }
+    s.init = false; n++;
+  }
+  if (n) {
+    const keep = D._sync; D = normalize(D); D._sync = keep;
+    S.sample = S.sample && !D.items.length; applyFixed(); S.cur = S.cur || periodOf(today());
+  }
+  // 変更の記録がたまったら、まとめた状態を置いて古い記録を消す
+  if (r.head - r.since > 300 && !s.q.length && s.seq === r.head) {
+    const ct = await seal({ u: syUnits(), t: s.t });
+    if (ct.length < 1.9e6) await syApi('snap', { seq: s.seq, ct }, 'PUT').catch(() => {});
+  }
+  return n;
+}
+async function syTick(force) {
+  const s = syS();
+  if (!SYNC_ON || !s || SY.ticking || s.st === 'gone' || (document.hidden && !force)) return;
+  SY.ticking = true; let changed = 0;
+  try {
+    if (s.st === 'pending') { const r = await syApi('me'); if (r.st === 'ok') { s.st = 'ok'; s.init = true; changed++; toast('共有に参加しました'); } }
+    if (s.st === 'ok') { if (!s.init) { syCollect(); await syPush(); } changed += await syPull(); syCollect(); await syPush(); }
+    SY.err = ''; SY.last = Date.now();
+  } catch (e) {
+    if (e.status === 401) { s.st = 'gone'; changed++; toast('共有から外れました。記録はこの端末に残っています'); }
+    else SY.err = navigator.onLine === false ? 'offline' : 'error';
+  } finally {
+    SY.ticking = false;
+    if (changed) { await flush(); render(); } else { flush(); if (S.view === 'set') renderSync(); renderSyncNote(); }
+  }
+}
+function syLater(ms) { clearTimeout(SY.timer); SY.timer = setTimeout(() => syTick(), ms); }
+setInterval(() => syTick(), 12e3);
+
+// 共有を始める（この端末が最初の1台）
+async function syCreate(name) {
+  D._sync = { room: rnd(16), sec: rnd(32), tk: rnd(32), id: rnd(9), st: 'ok', seq: 0, h: {}, t: {}, q: [], init: false };
+  const s = D._sync;
+  try {
+    await syApi('create', { tk: s.tk, id: s.id, nm: await seal(name) });
+    const u = syUnits(), now = Date.now();
+    for (const k in u) { s.h[k] = fnv(JSON.stringify(u[k])); s.t[k] = now; }
+    await syApi('snap', { seq: 0, ct: await seal({ u, t: s.t }) }, 'PUT');
+    await flush(); syTick(true); return true;
+  } catch (e) { delete D._sync; toast('共有を始められませんでした（通信を確認してください）'); return false; }
+}
+async function syInvite() {
+  const inv = rnd(32);
+  await syApi('invite', { inv });
+  const s = syS(); SY.invite = { code: 'MS1-' + s.room + s.sec + inv, exp: Date.now() + 24 * 3600e3 };
+}
+async function syJoin(code, name, merge) {
+  const m = String(code).replace(/\s/g, '').match(/MS1-([A-Za-z0-9_-]{22})([A-Za-z0-9_-]{43})([A-Za-z0-9_-]{43})/);
+  if (!m) { toast('招待コードの形が正しくありません'); return false; }
+  D._sync = { room: m[1], sec: m[2], tk: rnd(32), id: rnd(9), st: 'pending', seq: -1, h: {}, t: {}, q: [], init: false, merge };
+  const s = D._sync;
+  try { await syApi('join', { inv: m[3], tk: s.tk, id: s.id, nm: await seal(name) }); }
+  catch (e) { delete D._sync; toast(e.code === 'invite' ? 'この招待コードは使えません（期限切れか使用済み）。新しいコードをもらってください' : e.code === 'full' ? 'これ以上参加できません' : '参加できませんでした（通信を確認してください）'); return false; }
+  if (!merge) { const keep = D._sync, lm = D.set.lockMin, lb = D.lastbk; D = normalize(blank()); D.set.lockMin = lm; D.lastbk = lb; D._sync = keep; S.sample = true; }
+  await flush(); return true;
+}
+async function syLeave() {
+  const s = syS(); if (!s) return;
+  if (s.st !== 'gone') await syApi('leave', {}).catch(() => {});
+  delete D._sync; SY.members = []; SY.invite = null; await flush(); render();
+}
+const syName = () => (SY.members.find(m => m.id === syS().id) || {}).name || 'この端末';
+
+// 設定画面
+function renderSync() {
+  $('#grpSync').hidden = !SYNC_ON; if (!SYNC_ON) return;
+  const s = syS(), box = $('#syncBox');
+  const pend = s && s.st === 'ok' ? SY.members.filter(m => m.st === 'pending') : [];
+  $('#ysum').textContent = !s ? '' : s.st === 'pending' ? '許可待ち' : s.st === 'gone' ? '終了' : pend.length ? '許可待ち ' + pend.length : SY.members.filter(m => m.st === 'ok').length + '台で共有中';
+  if (box.contains(document.activeElement) && document.activeElement.matches('input,textarea')) return;
+  if (!s) {
+    box.innerHTML = `<p class="p">相手のiPhoneと同じ家計簿を見て、どちらからでも記録できます。記録はこのiPhoneで暗号化してから送るため、共有サーバーにも運営者にも中身は見えません。</p>
+      <label class="flab" for="yName">この端末の名前</label><input class="inp" id="yName" maxlength="20" placeholder="例：夫のiPhone">
+      <div class="brow">${SY.joinOpen ? '' : '<button class="btn red" id="yCreate">共有を始める</button>'}<button class="btn" id="yJoinOpen">${SY.joinOpen ? '閉じる' : '招待コードで参加'}</button></div>
+      <div id="yJoin" ${SY.joinOpen ? '' : 'hidden'}><label class="flab" for="yCode">招待コード</label><textarea class="inp ycode" id="yCode" rows="3" placeholder="相手から届いた MS1- で始まるコード"></textarea>
+      <div class="brow"><button class="btn sm" id="yPaste">貼り付け</button></div>
+      ${D.items.length ? `<label class="chk"><input type="checkbox" id="yMerge" checked>この端末の記録（${D.items.length}件）も共有に加える</label>` : ''}
+      <button class="btn red" id="yJoinGo">参加をリクエスト</button><p class="p">相手が許可すると共有が始まります。</p></div>`;
+    return;
+  }
+  if (s.st === 'pending') { box.innerHTML = `<p class="p"><b>相手の許可を待っています</b><br>相手のiPhoneで「設定 → 夫婦で共有」を開くと、許可のボタンが出ます。</p><div class="brow"><button class="btn sm" id="yCheck">確認する</button><button class="btn sm" id="yLeave">取り消す</button></div>`; return; }
+  if (s.st === 'gone') { box.innerHTML = `<p class="p">共有は終了しました。これまでの記録はこの端末に残っています。</p><button class="btn sm" id="yForget">閉じる</button>`; return; }
+  const st = SY.err === 'offline' ? 'オフライン（つながったら送ります）' : SY.err ? '同期できませんでした（あとでもう一度試します）' : SY.last ? '同期済み ' + new Date(SY.last).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' }) : '同期中…';
+  const ago = t => { const m = Math.round((Date.now() - t) / 60e3); return m < 2 ? '今' : m < 60 ? m + '分前' : m < 1440 ? Math.round(m / 60) + '時間前' : Math.round(m / 1440) + '日前'; };
+  box.innerHTML = `<p class="ystat ${SY.err ? 'exp' : ''}">${st}${s.q.length ? ' · 未送信 ' + s.q.length + '件' : ''}</p>
+    <div class="ymem">${SY.members.map(m => `<div class="fr"><span>${esc(m.name)}${m.id === s.id ? '<small>この端末</small>' : m.st === 'pending' ? '<small class="exp">参加を希望しています</small>' : `<small>最終 ${ago(m.seen)}</small>`}</span><span></span><span>${m.id === s.id ? '' : m.st === 'pending' ? `<button class="btn sm red" data-yok="${esc(m.id)}">許可</button><button class="btn sm" data-yrm="${esc(m.id)}">断る</button>` : `<button class="btn sm" data-yrm="${esc(m.id)}">外す</button>`}</span></div>`).join('')}</div>
+    ${SY.invite && SY.invite.exp > Date.now() ? `<label class="flab" for="yInv">招待コード（24時間有効・1回だけ使えます）</label><textarea class="inp ycode" id="yInv" rows="3" readonly>${SY.invite.code}</textarea>
+      <div class="brow"><button class="btn sm" id="yCopy">コピー</button>${navigator.share ? '<button class="btn sm" id="yShare">送る</button>' : ''}</div><p class="p">AirDropやメッセージで相手だけに送ってください。相手が参加をリクエストすると、ここに「許可」ボタンが出ます。</p>`
+      : `<div class="brow"><button class="btn" id="yInvite">相手を招待</button></div>`}
+    <div class="brow"><button class="btn sm dan" id="yLeave">この端末の共有をやめる</button></div>
+    <p class="p">外した端末や共有をやめた端末には、それ以降の記録は届きません。</p>`;
+}
+function renderSyncNote() {
+  const el = $('#syncNote'), s = syS();
+  const pend = s && s.st === 'ok' ? SY.members.filter(m => m.st === 'pending') : [];
+  el.hidden = !pend.length;
+  el.innerHTML = pend.length ? `<span class="lab"><b>${esc(pend[0].name)}</b> が共有への参加を希望しています</span><button class="btn sm red" id="goSync">確認する</button>` : '';
+}
+function openSyncSet(join) { S.view = 'set'; SY.joinOpen = !!join; render(); const d = $('#grpSync'); d.open = true; d.scrollIntoView(); }
+$('#syncNote').addEventListener('click', e => { if (e.target.id === 'goSync') openSyncSet(); });
+$('#syncBox').addEventListener('click', async e => {
+  const t = e.target.closest('button'); if (!t || t.disabled) return;
+  const done = async () => { t.disabled = false; renderSync(); renderSyncNote(); };
+  t.disabled = true;
+  try {
+    if (t.id === 'yJoinOpen') { SY.joinOpen = !SY.joinOpen; return done(); }
+    if (t.id === 'yCreate') { const nm = $('#yName').value.trim(); if (!nm) { $('#yName').focus(); toast('この端末の名前を入れてください'); return done(); } if (await syCreate(nm)) toast('共有を始めました。「相手を招待」から招待コードを送ってください'); return done(); }
+    if (t.id === 'yPaste') { try { $('#yCode').value = await navigator.clipboard.readText(); } catch (_) { toast('長押しして貼り付けてください'); } return done(); }
+    if (t.id === 'yJoinGo') { const nm = $('#yName').value.trim(); if (!nm) { $('#yName').focus(); toast('この端末の名前を入れてください'); return done(); } if (await syJoin($('#yCode').value, nm, !!($('#yMerge') && $('#yMerge').checked))) { SY.joinOpen = false; toast('参加をリクエストしました。相手の許可を待っています'); } return done(); }
+    if (t.id === 'yCheck') { await syTick(true); return done(); }
+    if (t.id === 'yInvite') { await syInvite(); return done(); }
+    if (t.id === 'yCopy') { try { await navigator.clipboard.writeText(SY.invite.code); toast('コピーしました'); } catch (_) { $('#yInv').select(); toast('長押ししてコピーしてください'); } return done(); }
+    if (t.id === 'yShare') { await navigator.share({ text: 'Money Scope の招待コード（アプリの「設定 → 夫婦で共有 → 招待コードで参加」に貼り付けてください）\n' + SY.invite.code }).catch(() => {}); return done(); }
+    if (t.id === 'yLeave') { if (!confirm(syS().st === 'pending' ? '参加のリクエストを取り消しますか？' : 'この端末の共有をやめますか？\nこれまでの記録はこの端末に残ります。')) return done(); await syLeave(); toast('共有をやめました'); return done(); }
+    if (t.id === 'yForget') { delete D._sync; SY.members = []; await flush(); return done(); }
+    if (t.dataset.yok) { await syApi('approve', { id: t.dataset.yok }); toast('許可しました'); await syTick(true); return done(); }
+    if (t.dataset.yrm) { const m = SY.members.find(x => x.id === t.dataset.yrm); if (!confirm((m ? m.name : 'この端末') + (m && m.st === 'pending' ? ' の参加を断りますか？' : ' を共有から外しますか？\n外した端末には、これ以降の記録は届きません。'))) return done(); await syApi('remove', { id: t.dataset.yrm }); await syTick(true); return done(); }
+  } catch (_) { toast('通信できませんでした。あとでもう一度お試しください'); }
+  done();
+});
 
 // ---------- 起動 ----------
 let PERSIST = false, lastDay = today();
@@ -1443,8 +1673,8 @@ function start() {
   S.cur = periodOf(today()); S.sample = !D.items.length;
   $('#wCat').innerHTML = catOpts('e');
   const n = applyFixed(); render(); if (n) toast('固定費を' + n + '件、自動で記録しました');
-  if (!D.onboarded && !D.items.length && !D.fixed.length && !D.set.income) openGuide();
-  updateMarket();
+  if (!D.onboarded && !D.items.length && !D.fixed.length && !D.set.income && !D._sync) openGuide();
+  updateMarket(); syTick();
 }
 setInterval(() => { if (D && today() !== lastDay) { lastDay = today(); applyFixed(); render(); } }, 60e3);
 (async () => { try { if (navigator.storage && navigator.storage.persist) PERSIST = await navigator.storage.persisted() || await navigator.storage.persist(); } catch (_) {} })();

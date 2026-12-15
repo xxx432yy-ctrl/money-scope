@@ -368,3 +368,10 @@ button{-webkit-tap-highlight-color:transparent}
 #whoBk{align-items:center}
 #whoW{margin-top:10px}
 .gtwo{margin-top:12px}
+/* 夫婦で共有（1.12） */
+.ycode{height:auto;min-height:84px;padding:10px 12px;font-size:13px;font-family:ui-monospace,Menlo,monospace;word-break:break-all;line-height:1.4;resize:none}
+.ystat{font-size:14px;color:var(--mute);margin:0 0 6px}
+.ymem .fr small.exp{color:var(--red)}
+.ymem .fr span:last-child{display:flex;gap:6px}
+#syncNote{margin-bottom:12px}
+.gjoin{display:block;margin:18px auto 0}
