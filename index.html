@@ -27,6 +27,7 @@
 <main class="pad">
   <section class="view" id="v-home">
     <div id="homeNote" hidden></div>
+    <div class="note" id="kidNote" hidden></div>
     <div class="note" id="syncNote" hidden></div>
     <div class="card hero">
       <div class="lab" id="bigLab">自由に使えるお金</div>
@@ -83,6 +84,26 @@
       <div class="brow" style="margin-bottom:0"><select class="inp" id="wCat" aria-label="カテゴリ" style="flex:1"></select><button class="btn pri" type="submit">保留</button></div>
     </form>
     <div class="card" id="wList"></div>
+  </section>
+
+  <section class="view setw" id="v-kid" hidden>
+    <div class="chips kidsel" id="kSel"></div>
+    <div class="card khero" id="kHero"></div>
+    <div class="card" id="kRecW">
+      <div class="h2r"><h2>お手伝いを記録</h2><input class="inp kdate" type="date" id="kDate" aria-label="お手伝いをした日"></div>
+      <div class="kgrid" id="kChores"></div>
+    </div>
+    <div class="card" id="kSumW"><h2>この月のまとめ</h2><div id="kSum"></div></div>
+    <div class="card" id="kLogW"><h2>記録</h2><div id="kLog"></div></div>
+    <details class="grp" id="kSetG"><summary>こどもとお手伝いの設定<small id="kSetS"></small></summary><div class="in">
+      <span class="flab">こども（毎月の基本のおこづかい）</span>
+      <div id="kKids"></div>
+      <div class="srow"><input class="inp" id="kN" placeholder="名前" maxlength="10" aria-label="こどもの名前"><input class="inp r" id="kB" inputmode="numeric" placeholder="基本 0円" aria-label="毎月の基本のおこづかい"><button class="x" id="kAdd" aria-label="こどもを追加">＋</button></div>
+      <span class="flab">お手伝い（1回の金額）</span>
+      <div id="kCh"></div>
+      <div class="srow"><input class="inp" id="cN" placeholder="お手伝い（例：お皿洗い）" maxlength="20" aria-label="お手伝いの名前"><input class="inp r" id="cA" inputmode="numeric" placeholder="金額" aria-label="1回の金額"><button class="x" id="cAdd" aria-label="お手伝いを追加">＋</button></div>
+      <p class="p">月末に「支払う」を押すと、家計簿に「おこづかい」の支出として記録されます。</p>
+    </div></details>
   </section>
 
   <section class="view setw" id="v-set" hidden>
@@ -200,6 +221,7 @@
   <button data-v="cal"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>カレンダー</button>
   <button data-v="rep"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>レポート</button>
   <button data-v="wish"><svg viewBox="0 0 24 24"><path d="M7 3h10M7 21h10M8 3c0 5 8 5 8 9s-8 4-8 9M16 3c0 5-8 5-8 9"/></svg>保留</button>
+  <button data-v="kid"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5c.9 1.3 2.1 2 3.5 2s2.6-.7 3.5-2M9 9.5h.01M15 9.5h.01"/></svg>おこづかい</button>
   <button data-v="set"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>設定</button>
 </nav>
 

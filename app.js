@@ -1,7 +1,7 @@
 /* Money Scope — 端末内だけで動く家計簿。記録は localStorage（任意で AES-GCM 暗号化）にのみ保存し、外部へは送信しない。 */
 'use strict';
 {
-const VER = '1.13.0';
+const VER = '1.14.0';
 
 // ---------- 小さな道具 ----------
 const $ = s => document.querySelector(s);
@@ -30,7 +30,7 @@ const LS = {
   del(k) { try { localStorage.removeItem(k); } catch (_) {} }
 };
 const PAY = ['現金', 'カード', '電子マネー', '口座引落'];
-const SRC = { fixed: '固定費', csv: 'CSV', paste: '通知', pay: '受信箱', mail: 'メール', rcpt: 'レシート' };
+const SRC = { fixed: '固定費', csv: 'CSV', paste: '通知', pay: '受信箱', mail: 'メール', rcpt: 'レシート', kid: 'お手伝い' };
 const DEFEXP = () => [['食費',50000],['日用品',10000],['住居',90000],['水道光熱',15000],['通信',8000],['交通',8000],['医療',5000],['教育',10000],['娯楽',15000],['衣服',8000],['交際',10000],['保険',10000],['その他',10000]].map(([n, b]) => ({ n, b }));
 const BUILTIN = [
   [/セブン|ローソン|ファミリーマート|ファミマ|ミニストップ|デイリーヤマザキ|コンビニ|イオン|西友|ライフ|イトーヨーカドー|まいばすけっと|業務スーパー|スーパー|マルエツ|サミット|オーケー|成城石井|コープ|生協|ランチ|マクドナルド|スターバックス|スタバ|ドトール|吉野家|すき家|松屋|ガスト|サイゼリヤ|ベーカリー|パン/i, '食費'],
@@ -48,11 +48,11 @@ const BUILTIN = [
 // ---------- 状態 ----------
 let D = null;          // 保存されるデータ（ロック中は null）
 let KEY = null, SALT = null; // パスコードから作った暗号鍵
-const S = { cur: null, view: 'home', q: '', sample: false, rmode: '6m', calSel: null };
+const S = { cur: null, view: 'home', q: '', sample: false, rmode: '6m', calSel: null, km: mk(today()), kid: '', kdate: '' };
 
 function blank() {
   return { v: 2, set: { exp: DEFEXP(), inc: ['給与', '賞与', '副収入', 'その他'], sd: 1, carry: true, lockMin: 1, income: 0, save: 0, hh: 0, lines: 1 },
-    items: [], fixed: [], fixedDone: {}, presets: [], rules: [], memo: {}, wish: [], seen: [], csvMaps: {}, tips: {}, pcat: {}, lastbk: null };
+    items: [], fixed: [], fixedDone: {}, presets: [], rules: [], memo: {}, wish: [], seen: [], csvMaps: {}, tips: {}, pcat: {}, lastbk: null, kids: [], chores: [], kdone: [], kpay: [] };
 }
 function normalize(d) {
   const b = blank();
@@ -66,7 +66,7 @@ function normalize(d) {
   if (!Array.isArray(o.set.incomes)) o.set.incomes = o.set.income > 0 ? [{ id: 'inc1', n: '', amt: o.set.income, day: o.set.sd }] : [];
   o.set.incomes = o.set.incomes.filter(x => x && typeof x === 'object').slice(0, 4).map((x, i) => ({ id: String(x.id || 'inc' + (i + 1)), n: String(x.n || '').slice(0, 10), amt: Math.max(0, Number(x.amt) || 0), day: Math.min(31, Math.max(1, Number(x.day) || 1)) }));
   if (o.set.incomes.length) o.set.income = o.set.incomes.reduce((t, x) => t + x.amt, 0);
-  for (const k of ['items', 'fixed', 'presets', 'rules', 'wish', 'seen']) if (!Array.isArray(o[k])) o[k] = [];
+  for (const k of ['items', 'fixed', 'presets', 'rules', 'wish', 'seen', 'kids', 'chores', 'kdone', 'kpay']) if (!Array.isArray(o[k])) o[k] = [];
   for (const k of ['fixedDone', 'memo', 'csvMaps', 'tips', 'pcat']) if (!o[k] || typeof o[k] !== 'object' || Array.isArray(o[k])) o[k] = {};
   if (o._sync && (typeof o._sync !== 'object' || !o._sync.room)) delete o._sync;
   if (o._sync) { const y = o._sync; for (const k of ['h', 't']) if (!y[k] || typeof y[k] !== 'object') y[k] = {}; if (!Array.isArray(y.q)) y.q = []; y.seq = Number(y.seq) || 0; }
@@ -291,7 +291,7 @@ const IC = {
   dots: '<path d="M6 12h.01M12 12h.01M18 12h.01" stroke-width="3.2"/>',
   tag: '<path d="M3.5 12.2V4.5a1 1 0 0 1 1-1h7.7l9 9-8.7 8.7-9-9zM8 8h.01" />'
 };
-const ICMAP = [[/外食|飲み|酒|カフェ|コーヒー/, 'coffee'], [/食|飯|グルメ/, 'food'], [/日用|雑貨|生活/, 'bag'], [/住|家賃|ローン/, 'house'], [/光熱|電気|ガス|水道/, 'bolt'], [/通信|スマホ|携帯|ネット/, 'phone'],
+const ICMAP = [[/こづかい|小遣/, 'star'], [/外食|飲み|酒|カフェ|コーヒー/, 'coffee'], [/食|飯|グルメ/, 'food'], [/日用|雑貨|生活/, 'bag'], [/住|家賃|ローン/, 'house'], [/光熱|電気|ガス|水道/, 'bolt'], [/通信|スマホ|携帯|ネット/, 'phone'],
   [/車|ガソリン|駐車/, 'car'], [/交通|電車|移動/, 'train'], [/旅/, 'plane'], [/医|病院|薬|健康/, 'med'], [/教育|学|書籍|本|習い/, 'book'], [/娯楽|趣味|遊|レジャー|ゲーム/, 'game'],
   [/衣|服|ファッション/, 'shirt'], [/交際|贈|プレゼント|冠婚|祝/, 'gift'], [/保険/, 'shield'], [/美容|コスメ|ヘア|ペット/, 'heart'], [/賞与|ボーナス/, 'star'], [/副|投資|配当|利息/, 'up'], [/給|給料|収入/, 'yen'], [/その他/, 'dots']];
 const icKey = (cat, t) => { const s = String(cat || ''); const m = ICMAP.find(([re]) => re.test(s)); return m ? m[1] : t === 'i' ? 'yen' : 'tag'; };
@@ -302,6 +302,7 @@ const short = v => v >= 10000 ? (Math.round(v / 1000) / 10) + '万' : Math.round
 function renderHeader() {
   const off = S.view === 'wish' || S.view === 'set';
   $('#mnav').classList.toggle('off', off);
+  if (S.view === 'kid') { $('#mon').textContent = mlabel(S.km); $('#range').textContent = 'おこづかい'; return; }
   if (S.view === 'rep' && S.rmode === 'year') { $('#mon').textContent = S.cur.slice(0, 4) + '年'; $('#range').textContent = sd() === 1 ? '' : '月の開始日 ' + sd() + '日'; return; }
   $('#mon').textContent = mlabel(S.cur);
   const p = per(S.cur); $('#range').textContent = sd() === 1 ? '' : md(p.from) + '〜' + md(p.to);
@@ -310,7 +311,7 @@ function renderHeader() {
 const CC = ['#e8833a', '#3d8fd1', '#8a63d2', '#d65286', '#2a9d8f', '#c9a227', '#6c7a89', '#a0694b', '#55a630', '#c0392b', '#1f7a8c', '#9b59b6', '#7f8c8d'];
 function catColor(x) { if (x.t === 'i') return 'var(--sl)'; const i = D.set.exp.findIndex(c => c.n === x.cat); return CC[(i < 0 ? 12 : i) % CC.length]; }
 function renderHome() {
-  const c = calc(S.cur), T = today(); renderSyncNote();
+  const c = calc(S.cur), T = today(); renderSyncNote(); renderKidNote();
   const lb = D.lastbk, old = !S.sample && D.items.length > 0 && (!lb || dnum(T) - dnum(lb) > 30);
   const note = $('#homeNote');
   note.hidden = !(S.sample || old);
@@ -666,11 +667,11 @@ function renderSet() {
 
 function render() {
   if (!D) return;
-  for (const v of ['home', 'cal', 'rep', 'wish', 'set']) $('#v-' + v).hidden = S.view !== v;
+  for (const v of ['home', 'cal', 'rep', 'wish', 'kid', 'set']) $('#v-' + v).hidden = S.view !== v;
   document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-current', b.dataset.v === S.view ? 'page' : 'false'));
-  $('#fab').hidden = S.view === 'set' || S.view === 'wish';
+  $('#fab').hidden = S.view === 'set' || S.view === 'wish' || S.view === 'kid';
   renderHeader();
-  ({ home: renderHome, cal: renderCal, rep: renderRep, wish: renderWish, set: renderSet })[S.view]();
+  ({ home: renderHome, cal: renderCal, rep: renderRep, wish: renderWish, kid: renderKid, set: renderSet })[S.view]();
 }
 
 // ---------- トースト ----------
@@ -782,8 +783,8 @@ $('#presets').addEventListener('click', e => { const b = e.target.closest('[data
 $('#fab').addEventListener('click', () => openForm());
 
 // ---------- 画面切り替え ----------
-$('#prev').addEventListener('click', () => { S.cur = shiftM(S.cur, S.view === 'rep' && S.rmode === 'year' ? -12 : -1); render(); });
-$('#next').addEventListener('click', () => { S.cur = shiftM(S.cur, S.view === 'rep' && S.rmode === 'year' ? 12 : 1); render(); });
+$('#prev').addEventListener('click', () => { if (S.view === 'kid') { S.km = shiftM(S.km, -1); return render(); } S.cur = shiftM(S.cur, S.view === 'rep' && S.rmode === 'year' ? -12 : -1); render(); });
+$('#next').addEventListener('click', () => { if (S.view === 'kid') { S.km = shiftM(S.km, 1); return render(); } S.cur = shiftM(S.cur, S.view === 'rep' && S.rmode === 'year' ? 12 : 1); render(); });
 document.querySelector('.tabs').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) { S.view = b.dataset.v; render(); scrollTo(0, 0); } });
 $('#q').addEventListener('input', e => { S.q = e.target.value; renderHome(); });
 $('#homeNote').addEventListener('click', e => { if (e.target.id === 'gobk') { S.view = 'set'; render(); const d = $('#dljson').closest('details'); d.open = true; d.scrollIntoView(); } });
@@ -1449,7 +1450,9 @@ window.addEventListener('pagehide', () => { if (D) flush(); });
 const SYNC_URL = 'https://money-scope-sync.xxx-432-yy.workers.dev';
 const SYNC_ON = !/REPLACE_ME/.test(SYNC_URL);
 const SY = { key: null, keyFor: '', ticking: false, last: 0, err: '', members: [], invite: null, joinOpen: false, timer: null };
-const SY_ARR = { i: 'items', f: 'fixed', p: 'presets', w: 'wish' };
+const SY_ARR = { i: 'items', f: 'fixed', p: 'presets', w: 'wish', kc: 'kids', kh: 'chores', kd: 'kdone', kp: 'kpay' };
+// おこづかいの記録は消さずに del を付ける。古い版の端末が送ってくる「消した」は無視する（古い版はこの記録を知らないため）
+const SY_KEEP = new Set(['kc', 'kh', 'kd', 'kp']);
 const SY_OBJ = ['rules', 'memo', 'tips', 'pcat', 'csvMaps', 'seen', 'onboarded', 'started'];
 const u64 = u => b64(u).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const d64 = s => ub64(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4));
@@ -1500,13 +1503,14 @@ function syUnits() {
 }
 function syPut(k, v) {
   const i = k.indexOf(':'), p = i < 0 ? k : k.slice(0, i), id = i < 0 ? '' : k.slice(i + 1);
-  if (SY_ARR[p]) { const a = D[SY_ARR[p]], j = a.findIndex(x => x.id === id); if (v == null) { if (j >= 0) a.splice(j, 1); } else if (v && typeof v === 'object') { if (j >= 0) a[j] = v; else a.push(v); } }
+  if (SY_ARR[p]) { const a = D[SY_ARR[p]], j = a.findIndex(x => x.id === id); if (v == null) { if (SY_KEEP.has(p)) return; if (j >= 0) a.splice(j, 1); } else if (v && typeof v === 'object') { if (j >= 0) a[j] = v; else a.push(v); } }
   else if (p === 'fd') { if (v == null) delete D.fixedDone[id]; else D.fixedDone[id] = v; }
   else if (k === 'set') { if (v && typeof v === 'object') D.set = { ...v, lockMin: D.set.lockMin }; }
   else if (SY_OBJ.includes(k)) D[k] = v == null ? (blank()[k] ?? null) : v;
 }
 // 新しいほうを採用（同時刻なら内容で決める＝どの端末でも同じ結果）
 function syApply(k, v, t, gone) {
+  if (v == null && SY_KEEP.has(k.split(':')[0])) return false;
   const s = syS(), lt = s.t[k] || 0, h = v == null ? '' : fnv(JSON.stringify(v));
   if (lt > t || (lt === t && (s.h[k] || '') >= h)) return false;
   syPut(k, v); s.t[k] = t; if (v == null) delete s.h[k]; else s.h[k] = h; gone.add(k);
@@ -1666,6 +1670,130 @@ $('#syncBox').addEventListener('click', async e => {
   } catch (_) { toast('通信できませんでした。あとでもう一度お試しください'); }
   done();
 });
+
+// ---------- おこづかい（お手伝いの記録と月末の支払い） ----------
+// kids: {id, n, base, from}  chores: {id, n, amt}  kdone: {id, kid, cid, n, amt, date, ts}  kpay: {id, kid, m, amt, date, iid, ts}
+// 消すときは del を付ける（夫婦で共有したときに確実に伝わるように）
+const KCAT = 'おこづかい';
+const K_DEF = () => [['お皿洗い', 30], ['洗濯物をたたむ', 30], ['お風呂掃除', 50], ['ゴミ出し', 20], ['買い物の手伝い', 30], ['玄関掃除', 20]].map(([n, amt]) => ({ id: newId(), n, amt }));
+const live = a => a.filter(x => !x.del);
+const kids = () => live(D.kids);
+const chores = () => live(D.chores);
+const kidOf = id => kids().find(k => k.id === id);
+const kDone = (kid, m) => live(D.kdone).filter(x => x.kid === kid && mk(x.date) === m);
+// 支払いは、家計簿の明細が残っているものだけ数える（明細を消したら未払いに戻る）
+const kPays = (kid, m) => live(D.kpay).filter(x => x.kid === kid && x.m === m && D.items.some(i => i.id === x.iid));
+function kCalc(k, m) {
+  const done = kDone(k.id, m), base = !k.from || k.from <= m ? (k.base || 0) : 0;
+  const work = done.reduce((s, x) => s + x.amt, 0), due = base + work, paid = kPays(k.id, m).reduce((s, x) => s + x.amt, 0);
+  return { done, base, work, due, paid, rest: due - paid };
+}
+const mEnd = m => m + '-' + pad(dim(m));
+// 支払いを待っている月（終わった月、または月末の3日前から今月）
+function kUnpaid() {
+  const T = today(), cm = mk(T), out = [];
+  for (const k of kids()) for (let i = 12; i >= 0; i--) {
+    const m = shiftM(cm, -i);
+    if (m === cm && dnum(mEnd(m)) - dnum(T) > 2) continue;
+    const c = kCalc(k, m); if (c.rest > 0) out.push({ k, m, rest: c.rest });
+  }
+  return out;
+}
+function renderKidNote() {
+  const el = $('#kidNote'), u = S.sample ? [] : kUnpaid();
+  el.hidden = !u.length; if (!u.length) { el.innerHTML = ''; return; }
+  const cm = mk(today()), past = u.filter(x => x.m < cm), tot = u.reduce((s, x) => s + x.rest, 0);
+  const who = [...new Set(u.map(x => x.k.n))].join('・');
+  el.innerHTML = `<span class="lab"><b>${past.length ? 'おこづかいが未払いです' : '月末はおこづかいの日'}</b><br>${esc(who)} · ${yen(tot)}</span><button class="btn sm red" id="goKid" data-m="${esc(u[0].m)}" data-k="${esc(u[0].k.id)}">確認する</button>`;
+}
+$('#kidNote').addEventListener('click', e => { const b = e.target.closest('#goKid'); if (b) { S.view = 'kid'; S.km = b.dataset.m; S.kid = b.dataset.k; render(); scrollTo(0, 0); } });
+
+function renderKid() {
+  const ks = kids(), m = S.km, T = today();
+  if (!kidOf(S.kid)) S.kid = ks.length ? ks[0].id : '';
+  if (!S.kdate || mk(S.kdate) !== m) S.kdate = m === mk(T) ? T : (m < mk(T) ? mEnd(m) : m + '-01');
+  $('#kSel').hidden = ks.length < 2;
+  $('#kSel').innerHTML = ks.map(k => `<button data-ks="${esc(k.id)}" aria-pressed="${k.id === S.kid}">${esc(k.n)}<small class="num">${yen(kCalc(k, m).due)}</small></button>`).join('');
+  $('#kSetS').textContent = ks.length ? ks.length + '人・' + chores().length + '種類' : '';
+  for (const id of ['kRecW', 'kSumW', 'kLogW']) $('#' + id).hidden = !ks.length;
+  const hero = $('#kHero');
+  if (!ks.length) {
+    hero.innerHTML = '<h2>お手伝いでおこづかい</h2><p class="p">お手伝いをしたらタップして記録 → 月末に合計を支払うと、家計簿に支出として記録されます。</p><p class="p">まず、こどもの名前を登録してください。</p><button class="btn red" id="kStart">こどもを登録する</button>';
+    $('#kSetG').open = true; renderKidSet(); return;
+  }
+  const k = kidOf(S.kid), c = kCalc(k, m), cm = mk(T), ended = m < cm, isLast = m === cm && dnum(mEnd(m)) - dnum(T) <= 2;
+  const st = c.due === 0 ? '' : c.rest <= 0 ? '<span class="pill good">支払い済み</span>' : c.paid ? `<span class="pill bad">追加分 ${yen(c.rest)} が未払い</span>` : ended ? '<span class="pill bad">未払い</span>' : '';
+  const payBtn = c.rest > 0 && m <= cm ? `<button class="btn red" id="kPay" style="flex:1">${yen(c.rest)} を${c.paid ? '追加で' : ''}支払う</button>` : '';
+  const pays = kPays(k.id, m).map(p => `<span>${md(p.date)} に ${yen(p.amt)} 支払い</span>`).join('');
+  hero.innerHTML = `<div class="h2r"><span class="lab">${esc(k.n)} · ${Number(m.slice(5))}月のおこづかい</span>${st}</div>
+    <div class="big num">${yen(c.due)}</div>
+    <div class="eq"><span>基本のおこづかい</span><span class="num">${yen(c.base)}</span><span>お手伝い ${c.done.length}回</span><span class="num">${yen(c.work)}</span>${c.paid ? `<span>支払い済み</span><span class="num">−${yen(c.paid)}</span>` : ''}<span class="tot">${c.paid ? 'これから支払う' : '合計'}</span><span class="num tot">${yen(Math.max(0, c.paid ? c.rest : c.due))}</span></div>
+    ${pays ? `<p class="p kpays">${pays}</p>` : ''}
+    ${payBtn ? `<div class="brow" style="margin-bottom:0">${payBtn}</div>${!ended && !isLast ? '<p class="p">月末にまとめて支払うのがおすすめです（月末が近づくとホームでお知らせします）</p>' : ''}` : ''}
+    ${m > cm ? '<p class="p">まだ始まっていない月です</p>' : ''}`;
+  const di = $('#kDate'); di.value = S.kdate; di.min = m + '-01'; di.max = mEnd(m) < T ? mEnd(m) : T;
+  const cnt = {}; for (const x of c.done) if (x.date === S.kdate) cnt[x.cid] = (cnt[x.cid] || 0) + 1;
+  $('#kChores').innerHTML = chores().map(h => `<button data-kc="${esc(h.id)}"${m > cm ? ' disabled' : ''}><b>${esc(h.n)}</b><small class="num">${yen(h.amt)}</small>${cnt[h.id] ? `<i class="kcnt">${cnt[h.id]}</i>` : ''}</button>`).join('')
+    + '<button class="kadd" id="kGoSet">＋ お手伝いを追加</button>';
+  const by = {}; for (const x of c.done) { const b = by[x.n] = by[x.n] || { n: 0, amt: 0 }; b.n++; b.amt += x.amt; }
+  $('#kSum').innerHTML = Object.entries(by).sort((a, b) => b[1].amt - a[1].amt).map(([n, b]) => `<div class="fr"><span>${esc(n)}</span><span class="lab">${b.n}回</span><span class="num">${yen(b.amt)}</span></div>`).join('') || '<p class="empty">まだ記録がありません</p>';
+  const g = {}; for (const x of [...c.done].sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts)) (g[x.date] = g[x.date] || []).push(x);
+  $('#kLog').innerHTML = Object.keys(g).map(d => `<div class="day"><span>${dlabel(d)}</span><span class="num">${yen(g[d].reduce((s, x) => s + x.amt, 0))}</span></div>`
+    + g[d].map(x => `<div class="fr"><span>${esc(x.n)}</span><span class="num">${yen(x.amt)}</span><button class="x" data-kx="${esc(x.id)}" aria-label="${esc(x.n)}の記録を取り消す">×</button></div>`).join('')).join('') || '<p class="empty">お手伝いをしたら上のボタンをタップ</p>';
+  renderKidSet();
+}
+function renderKidSet() {
+  $('#kKids').innerHTML = kids().map(k => `<div class="srow"><input class="inp" data-kn="${esc(k.id)}" value="${esc(k.n)}" maxlength="10" aria-label="名前"><input class="inp r num" inputmode="numeric" data-kb="${esc(k.id)}" value="${k.base ? k.base.toLocaleString('ja-JP') : ''}" placeholder="基本 0円" aria-label="${esc(k.n)}の基本のおこづかい"><button class="x" data-kd="${esc(k.id)}" aria-label="${esc(k.n)}を削除">×</button></div>`).join('');
+  $('#kCh').innerHTML = chores().map(h => `<div class="srow"><input class="inp" data-hn="${esc(h.id)}" value="${esc(h.n)}" maxlength="20" aria-label="お手伝いの名前"><input class="inp r num" inputmode="numeric" data-ha="${esc(h.id)}" value="${h.amt.toLocaleString('ja-JP')}" aria-label="${esc(h.n)}の金額"><button class="x" data-hd="${esc(h.id)}" aria-label="${esc(h.n)}を削除">×</button></div>`).join('') || '<p class="p">まだありません</p>';
+}
+const kSave = () => { save(); renderKid(); };
+$('#kSel').addEventListener('click', e => { const b = e.target.closest('[data-ks]'); if (b) { S.kid = b.dataset.ks; renderKid(); } });
+$('#kDate').addEventListener('change', e => { if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value) && e.target.value <= today()) { S.kdate = e.target.value; S.km = mk(S.kdate); render(); } });
+$('#v-kid').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.id === 'kStart' || b.id === 'kGoSet') { const d = $('#kSetG'); d.open = true; d.scrollIntoView({ block: 'start' }); setTimeout(() => $(b.id === 'kStart' ? '#kN' : '#cN').focus(), 300); return; }
+  if (b.dataset.kc) {
+    const h = chores().find(x => x.id === b.dataset.kc), k = kidOf(S.kid); if (!h || !k) return;
+    const x = { id: newId(), kid: k.id, cid: h.id, n: h.n, amt: h.amt, date: S.kdate, ts: Date.now() };
+    D.kdone.push(x); kSave();
+    toast(k.n + '：' + h.n + ' ' + yen(h.amt) + (S.kdate === today() ? '' : '（' + md(S.kdate) + '）'), () => { x.del = 1; kSave(); });
+    return;
+  }
+  if (b.dataset.kx) { const x = D.kdone.find(y => y.id === b.dataset.kx); if (!x) return; x.del = 1; kSave(); toast('取り消しました', () => { delete x.del; kSave(); }); return; }
+  if (b.id === 'kPay') kPay();
+  if (b.id === 'kAdd') {
+    const n = $('#kN').value.trim().slice(0, 10); if (!n) { $('#kN').focus(); return toast('名前を入れてください'); }
+    const k = { id: newId(), n, base: digits($('#kB').value), from: mk(today()) };
+    D.kids.push(k); if (!D.chores.length) D.chores = K_DEF();
+    S.kid = k.id; $('#kN').value = $('#kB').value = ''; kSave(); toast(n + ' を登録しました');
+  }
+  if (b.id === 'cAdd') {
+    const n = $('#cN').value.trim().slice(0, 20), amt = digits($('#cA').value); if (!n || !amt) return toast('お手伝いと金額を入れてください');
+    D.chores.push({ id: newId(), n, amt }); $('#cN').value = $('#cA').value = ''; kSave();
+  }
+  if (b.dataset.kd) { const k = kidOf(b.dataset.kd); if (!k || !confirm(k.n + ' を削除しますか？\nお手伝いの記録も表示されなくなります（家計簿の明細は残ります）')) return; k.del = 1; kSave(); toast('削除しました', () => { delete k.del; kSave(); }); }
+  if (b.dataset.hd) { const h = D.chores.find(x => x.id === b.dataset.hd); if (!h) return; h.del = 1; kSave(); toast('「' + h.n + '」を削除しました', () => { delete h.del; kSave(); }); }
+});
+$('#v-kid').addEventListener('input', e => { const t = e.target; if (t.dataset.kb != null || t.dataset.ha != null || t.id === 'kB' || t.id === 'cA') { const v = digits(t.value); t.value = v ? v.toLocaleString('ja-JP') : ''; } });
+$('#v-kid').addEventListener('change', e => {
+  const t = e.target, d = t.dataset;
+  if (d.kn) { const k = kidOf(d.kn), v = t.value.trim().slice(0, 10); if (k && v) k.n = v; }
+  else if (d.kb) { const k = kidOf(d.kb); if (k) { k.base = digits(t.value); if (!k.from || k.from > mk(today())) k.from = mk(today()); } }
+  else if (d.hn) { const h = chores().find(x => x.id === d.hn), v = t.value.trim().slice(0, 20); if (h && v) h.n = v; }
+  else if (d.ha) { const h = chores().find(x => x.id === d.ha), v = digits(t.value); if (h && v) h.amt = v; }
+  else return;
+  kSave();
+});
+function kPay() {
+  const k = kidOf(S.kid), m = S.km, c = k && kCalc(k, m); if (!c || c.rest <= 0) return;
+  startReal();
+  if (!D.set.exp.some(x => x.n === KCAT)) { const i = D.set.exp.findIndex(x => x.n === 'その他'); D.set.exp.splice(i < 0 ? D.set.exp.length : i, 0, { n: KCAT, b: 0 }); }
+  const T = today();
+  const it = { id: newId(), t: 'e', amt: c.rest, cat: KCAT, date: T, pay: '現金', memo: KCAT + ' ' + k.n + '（' + Number(m.slice(5)) + '月分）', ts: Date.now(), src: 'kid' };
+  const p = { id: newId(), kid: k.id, m, amt: c.rest, date: T, iid: it.id, ts: Date.now() };
+  D.items.push(it); D.kpay.push(p); kSave();
+  toast(k.n + ' に ' + yen(c.rest) + ' 支払い、家計簿に記録しました', () => { removeIds([it.id]); p.del = 1; kSave(); });
+}
 
 // ---------- 起動 ----------
 let PERSIST = false, lastDay = today();
