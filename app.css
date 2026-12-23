@@ -476,3 +476,39 @@ details.jset .pick{padding-left:0}
 .crs button{min-height:40px;padding:4px 12px;border:2px solid transparent;border-radius:999px;background:var(--pn);font-size:14px;font-weight:600;color:var(--ink);text-align:left}
 .crs button[aria-pressed=true]{border-color:var(--red,#e0332f);background:var(--card)}
 #kCardW h2 small{margin-left:8px;font-size:13px;color:var(--mute)}
+/* クレジットカード（1.14） */
+.brand{display:inline-flex;align-items:center;justify-content:center;min-width:38px;height:20px;padding:0 5px;margin-right:8px;border-radius:5px;font-size:10px;font-weight:800;letter-spacing:.02em;color:#fff;background:#6b7280;vertical-align:1px;flex:none}
+.brand[data-b=VISA]{background:#1a1f71}.brand[data-b=MC]{background:#eb5a1e}.brand[data-b=JCB]{background:#0b7a3e}.brand[data-b=AMEX]{background:#2e77bc}.brand[data-b=DC]{background:#4a5568}
+.pmbar{display:flex;height:10px;border-radius:99px;overflow:hidden;background:var(--pn);margin:4px 0 10px;gap:2px}
+.pmbar i{display:block;height:100%}
+.pmr{display:grid;grid-template-columns:minmax(0,1fr) auto 44px;gap:8px;align-items:center;padding:8px 0;font-size:15px;border-top:1px solid var(--rule)}
+.pmr:first-of-type{border-top:0}
+.pmr>span:first-child{display:flex;align-items:center;min-width:0}
+.pmr.sub{border-top:0;padding:2px 0 6px 18px;font-size:14px;color:var(--mute)}
+.pmr.sub .num{color:var(--ink)}
+.pmd{width:10px;height:10px;border-radius:3px;margin-right:8px;flex:none}
+.pmp{font-size:12px;color:var(--mute);text-align:right}
+.bill{border-top:1px solid var(--rule)}
+.bill:first-of-type{border-top:0}
+.bill summary{list-style:none;display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 0;cursor:pointer}
+.bill summary::-webkit-details-marker{display:none}
+.bd{display:flex;flex-direction:column;align-items:center;justify-content:center;background:var(--pn);border-radius:12px;padding:6px 0;line-height:1.2}
+.bd b{font-size:15px}
+.bd small{font-size:11px;color:var(--mute);white-space:nowrap}
+.bn{display:flex;align-items:center;min-width:0}
+.bn>span:last-child{display:flex;flex-direction:column;min-width:0}
+.bn b{font-size:15px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bn small{font-size:12px;color:var(--mute);line-height:1.35}
+.ba{font-size:17px;font-weight:700}
+.ba.tent{color:var(--mute)}
+.bil{padding:0 0 10px 62px}
+.bir{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:8px;font-size:13px;padding:3px 0;color:var(--mute)}
+.bir span:nth-child(2){color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bir.plan span:nth-child(2){color:var(--mute);font-style:italic}
+.bsum{display:flex;justify-content:space-between;margin:8px 0 0;padding-top:10px;border-top:1px solid var(--rule);font-size:14px;color:var(--mute)}
+.bsum b{color:var(--ink);font-size:16px}
+.cpay{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#cardw .chips button{padding-left:8px}
+#billCard .setup{margin:0}
+/* クレジットカードの登録：狭い画面では名前を1段目いっぱいに、支払月・支払日を3段目に */
+@media (max-width:430px){#grpCard .grid2{grid-template-columns:1fr 1fr}#grpCard #cName,#grpCard .cpay{grid-column:1/-1}}
