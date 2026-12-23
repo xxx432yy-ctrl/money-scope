@@ -1,7 +1,7 @@
 /* Money Scope — 端末内だけで動く家計簿。記録は localStorage（任意で AES-GCM 暗号化）にのみ保存し、外部へは送信しない。 */
 'use strict';
 {
-const VER = '1.17.0';
+const VER = '1.17.1';
 
 // ---------- 小さな道具 ----------
 const $ = s => document.querySelector(s);
@@ -463,7 +463,7 @@ function renderBills() {
   el.hidden = false;
   el.innerHTML = `<div class="h2r"><h2>カードの引き落とし</h2>${next ? `<span class="lab">次回 ${mdw(next.pay)}</span>` : ''}</div>`
     + (bills.length ? bills.map(b => { const fixed = b.close < T, sum = b.amt + b.plan, days = dnum(b.pay) - dnum(T);
-      return `<details class="bill"><summary><span class="bd"><b>${md(b.pay)}</b><small>${WD[wday(b.pay)]}${days === 0 ? ' · 今日' : days <= 7 ? ' · あと' + days + '日' : ''}</small></span>
+      return `<details class="bill"><summary><span class="bd"><b>${md(b.pay)}</b><small>${WD[wday(b.pay)]}曜</small>${days === 0 ? '<em>今日</em>' : days <= 7 ? '<em>あと' + days + '日</em>' : ''}</span>
         <span class="bn">${brandTag(b.card)}<span><b>${esc(cardName(b.card))}</b><small>${fixed ? '確定' : '締め前（' + md(b.close) + '締め）'} · ${md(b.from)}〜${md(b.close)}利用分${b.off ? ` · ${md(b.base)}が${esc(b.off)}のため翌営業日` : ''}</small></span></span>
         <span class="num ba ${fixed ? '' : 'tent'}">${yen(sum)}</span></summary>
         <div class="bil">${b.items.sort((x, y) => y.date.localeCompare(x.date)).map(x => `<div class="bir"><span>${md(x.date)}</span><span>${esc(x.memo || x.cat)}</span><span class="num">${yen(x.amt)}</span></div>`).join('') || '<p class="p">まだ利用がありません</p>'}
