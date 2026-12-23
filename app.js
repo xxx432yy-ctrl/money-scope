@@ -1,7 +1,7 @@
 /* Money Scope — 端末内だけで動く家計簿。記録は localStorage（任意で AES-GCM 暗号化）にのみ保存し、外部へは送信しない。 */
 'use strict';
 {
-const VER = '1.17.0';
+const VER = '1.18.0';
 
 // ---------- 小さな道具 ----------
 const $ = s => document.querySelector(s);
@@ -2180,18 +2180,40 @@ function ksState() {
   if (!D._ks || D._ks.room !== c.room) D._ks = { room: c.room, seq: 0, h: {}, t: {}, q: [] };
   return D._ks;
 }
-// タブレットから受け取るのは、お手伝いの記録（d:）・おみせの記録（s:、確認済みかどうかは Money Scope が決める）・分け方（l:）だけ
+// おこづかいアプリから受け取る。タブレット（こどもアカウント）が送るのは d:・s:・l: だけ。
+// 親の iPhone の管理アカウントは、こども・お手伝い・支払い・びん・カード・おみせの確認も送ってくる
+const ksD = v => /^\d{4}-\d{2}-\d{2}$/.test(v), ksN = (v, a, b) => Math.max(a, Math.min(b, Math.round(Number(v) || 0)));
+const ksKid = v => ({ ...v, n: String(v.n || '').slice(0, 10), base: ksN(v.base, 0, 1e5), from: /^\d{4}-\d{2}$/.test(v.from) ? v.from : mk(today()), av: String(v.av || '').slice(0, 8) || undefined, col: v.col == null ? undefined : ksN(v.col, 0, 99),
+  goal: v.goal && typeof v.goal === 'object' ? { n: String(v.goal.n || '').slice(0, 12), amt: ksN(v.goal.amt, 0, 1e7), em: String(v.goal.em || '🎁').slice(0, 8) } : null,
+  rh: Array.isArray(v.rh) ? v.rh.filter(e => e && /^\d{4}-\d{2}$/.test(e.m)).slice(-60).map(e => ({ m: e.m, r: ksN(e.r, 0, 100) })) : undefined });
+// 管理アカウントが支払ったとき：家計簿の明細はこちらで作る。id を支払いから決めるので、夫婦の2台で同時に作っても1件になる
+function ksPayItem(v) {
+  const k = D.kids.find(x => x.id === v.kid), iid = v.iid || 'kp-' + v.id;
+  if (v.del) { removeIds([iid]); return { ...v, iid }; }
+  // Money Scope で支払った分（iid あり）の明細が消えていたら、支払いも取り消し扱い（作り直さない）
+  if (v.iid && !D.items.some(i => i.id === iid)) return { ...v, del: 1 };
+  if (!D.items.some(i => i.id === iid)) {
+    if (!D.set.exp.some(x => x.n === KCAT)) { const i = D.set.exp.findIndex(x => x.n === 'その他'); D.set.exp.splice(i < 0 ? D.set.exp.length : i, 0, { n: KCAT, b: 0 }); }
+    D.items.push({ id: iid, t: 'e', amt: v.amt, cat: KCAT, date: v.date, pay: '現金', memo: KCAT + ' ' + (k ? k.n : '') + '（' + Number(v.m.slice(5)) + '月分）', ts: v.ts || Date.now(), src: 'kid' });
+  }
+  return { ...v, iid };
+}
 function ksApply(s, k, v, t, gone) {
   const p = k.split(':')[0], id = k.slice(p.length + 1); let arr;
   if (!v || typeof v !== 'object' || !id) return 0;
-  if (p === 'd') { if (!/^\d{4}-\d{2}-\d{2}$/.test(v.date)) return 0; v = { ...v, id, amt: Math.max(0, Number(v.amt) || 0) }; arr = D.kdone; }
-  else if (p === 's') { if (!/^\d{4}-\d{2}-\d{2}$/.test(v.date)) return 0; const ex = D.kshop.find(x => x.id === id); v = { ...v, id, t: v.t === 'cost' ? 'cost' : 'sale', n: String(v.n || '').slice(0, 20), amt: Math.max(0, Math.min(99999, Number(v.amt) || 0)), ok: ex ? !!ex.ok : false }; if (ex && ex.del) v.del = 1; arr = D.kshop; }
-  else if (p === 'l') { if (!/^\d{4}-\d{2}$/.test(v.m)) return 0; v = { ...v, id, s: Math.max(0, Number(v.s) || 0), i: Math.max(0, Number(v.i) || 0) }; arr = D.kplan; }
+  const lt = s.t[k] || 0, h0 = fnv(JSON.stringify(v));
+  if (lt > t || (lt === t && (s.h[k] || '') >= h0)) return 0;
+  if (p === 'd') { if (!ksD(v.date)) return 0; v = { ...v, id, amt: ksN(v.amt, 0, 1e5) }; arr = D.kdone; }
+  else if (p === 's') { if (!ksD(v.date)) return 0; v = { ...v, id, t: v.t === 'cost' ? 'cost' : 'sale', n: String(v.n || '').slice(0, 20), amt: ksN(v.amt, 0, 99999), ok: !!v.ok }; arr = D.kshop; }
+  else if (p === 'l') { if (!/^\d{4}-\d{2}$/.test(v.m)) return 0; v = { ...v, id, s: ksN(v.s, 0, 1e6), i: ksN(v.i, 0, 1e6) }; arr = D.kplan; }
+  else if (p === 'k') { v = { ...ksKid(v), id }; arr = D.kids; }
+  else if (p === 'c') { v = { ...v, id, n: String(v.n || '').slice(0, 20), amt: ksN(v.amt, 0, 1e5), em: v.em ? String(v.em).slice(0, 8) : undefined }; arr = D.chores; }
+  else if (p === 'b') { if (!ksD(v.date)) return 0; v = { ...v, id, jar: v.jar === 'i' ? 'i' : 's', amt: ksN(v.amt, -1e7, 1e7), memo: String(v.memo || '').slice(0, 20) }; arr = D.kbank; }
+  else if (p === 'g') { if (!ksD(v.date)) return 0; v = { ...v, id, r: CARD_R[v.r] ? v.r : 'try', memo: String(v.memo || '').slice(0, 40) }; arr = D.kcard; }
+  else if (p === 'p') { if (!/^\d{4}-\d{2}$/.test(v.m) || !ksD(v.date)) return 0; v = ksPayItem({ ...v, id, amt: ksN(v.amt, 0, 1e7) }); arr = D.kpay; }
   else return 0;
-  const lt = s.t[k] || 0, h = fnv(JSON.stringify(v));
-  if (lt > t || (lt === t && (s.h[k] || '') >= h)) return 0;
   const j = arr.findIndex(x => x.id === id); if (j >= 0) arr[j] = v; else arr.push(v);
-  s.t[k] = t; s.h[k] = h; gone.add(k); return 1;
+  s.t[k] = t; s.h[k] = h0; gone.add(k); return 1;
 }
 function ksCollect(s) {
   const u = ksUnits(), now = Date.now(); let n = 0;
@@ -2216,7 +2238,7 @@ async function ksTick(force) {
     if (r.head - r.since > 300 && s.seq === r.head) { const ct = await ksSeal(c, { u: ksUnits(), t: s.t }); if (ct.length < 1.9e6) await ksApi(c, 'snap', { seq: s.seq, ct }, 'PUT').catch(() => {}); }
     KS.err = ''; KS.last = Date.now();
   } catch (e) {
-    if (e.status === 401) { D.kroom = null; delete D._ks; KS.members = []; n++; toast('こども用タブレットとのつながりが終わりました'); }
+    if (e.status === 401) { D.kroom = null; delete D._ks; LS.del('okz:admin'); KS.members = []; n++; toast('こども用タブレットとのつながりが終わりました'); }
     else KS.err = navigator.onLine === false ? 'offline' : 'error';
   } finally {
     KS.ticking = false; save();
@@ -2236,6 +2258,20 @@ async function ksCreate() {
   await ksApi(c, 'snap', { seq: 0, ct: await ksSeal(c, { u, t: s.t }) }, 'PUT');
   D.kroom = c; D._ks = s; save();
 }
+// おこづかいアプリ（同じサイトの okozukai/）を管理アカウントで開く。こども用の共有の鍵を渡すので、招待コードは要らない
+// 鍵は家計簿の鍵とは別。この端末の中（localStorage）だけで受け渡す
+async function kOpenApp(b) {
+  b.disabled = true;
+  try {
+    if (!D.kroom) await ksCreate();
+    await ksTick(true).catch(() => {});
+    const c = D.kroom; if (!c) throw new Error('room');
+    LS.set('okz:admin', JSON.stringify({ room: c.room, sec: c.sec, tk: c.tk, id: c.id, at: Date.now() }));
+    await flush();
+    location.href = 'okozukai/?adm=1';
+  } catch (_) { b.disabled = false; toast('おこづかいアプリを開けませんでした（通信を確認してください）'); }
+}
+$('#kOpenApp').addEventListener('click', e => kOpenApp(e.currentTarget));
 async function ksInvite() { const c = D.kroom, inv = rnd(32); await ksApi(c, 'invite', { inv }); KS.invite = { code: 'OK1-' + c.room + c.sec + inv, exp: Date.now() + 24 * 3600e3 }; }
 function renderKidLink() {
   const g = $('#kTabG'), box = $('#kTab'); if (!g) return;
@@ -2276,7 +2312,7 @@ $('#kTab').addEventListener('click', async e => {
       const c = D.kroom; await ksTick(true);
       for (const m of KS.members) await ksApi(c, 'remove', { id: m.id }).catch(() => {});
       await ksApi(c, 'leave', {}).catch(() => {});
-      D.kroom = null; delete D._ks; KS.members = []; KS.invite = null; save(); toast('タブレットとつなぐのをやめました');
+      D.kroom = null; delete D._ks; LS.del('okz:admin'); KS.members = []; KS.invite = null; save(); toast('タブレットとつなぐのをやめました');
     }
   } catch (_) { toast('通信できませんでした。あとでもう一度お試しください'); }
   t.disabled = false; renderKidLink();

@@ -512,3 +512,7 @@ details.jset .pick{padding-left:0}
 #billCard .setup{margin:0}
 /* クレジットカードの登録：狭い画面では名前を1段目いっぱいに、支払月・支払日を3段目に */
 @media (max-width:430px){#grpCard .grid2{grid-template-columns:1fr 1fr}#grpCard #cName,#grpCard .cpay{grid-column:1/-1}}
+/* おこづかいアプリへの入り口 */
+.kapp{width:100%;min-height:56px;margin-bottom:12px;display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;background:linear-gradient(135deg,#ffe3ec,#dff0ff);color:#1f2a44;font-weight:700;border-radius:16px}
+.kapp small{flex-basis:100%;font-weight:500;font-size:12px;color:#5b6475;margin-top:-4px}
+@media (prefers-color-scheme:dark){.kapp{background:linear-gradient(135deg,#4a2236,#1b3656);color:#fff}.kapp small{color:#c9d1e0}}

@@ -24,6 +24,7 @@
 </div></header>
 
 <main>
+  <div class="acct" id="acct" hidden><a class="lnk" href="../" aria-label="Money Scope にもどる">‹ Money Scope</a><div class="seg" role="group" aria-label="アカウント"><button data-acct="adm" aria-pressed="false">👪 管理</button><button data-acct="kid" aria-pressed="false">🧒 こどもの画面</button></div></div>
   <div class="note" id="due" hidden></div>
   <div class="kidsel" id="kSel"></div>
   <section id="v-main">
@@ -58,6 +59,22 @@
     <div class="cols">
       <div class="col c1"><div class="card" id="kCard"></div><div class="card" id="qz"></div></div>
       <div class="col c2"><div class="card" id="bdg"></div></div>
+    </div>
+  </section>
+
+  <section id="v-adm" hidden>
+    <p class="p exp" id="aWait" hidden>Money Scope とつないでいます…</p>
+    <div class="cols">
+      <div class="col c1">
+        <div class="card" id="aPay"></div>
+        <div class="card" id="aCard"></div>
+        <div class="card" id="aLog"></div>
+      </div>
+      <div class="col c2">
+        <div class="card" id="aJar"></div>
+        <div class="card" id="aShop"></div>
+        <div class="card" id="aSet"></div>
+      </div>
     </div>
   </section>
 

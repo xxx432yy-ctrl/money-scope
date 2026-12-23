@@ -304,3 +304,46 @@ body{word-break:keep-all;overflow-wrap:anywhere}
 .clast span{font-size:15px}
 .clast small{color:var(--mute);font-size:12px}
 .cslots{max-width:460px}
+/* ---------- 管理アカウント（おうちの人） ---------- */
+.acct{display:flex;align-items:center;gap:10px;margin:0 0 12px}
+.acct .lnk{flex:none;text-decoration:none;display:inline-flex;align-items:center}
+.acct .seg{flex:1;max-width:460px;margin-left:auto}
+.acct .seg button{min-height:46px;font-size:15px;border-radius:14px}
+#v-adm h2 .kic{width:1.2em;height:1.2em;vertical-align:-.2em}
+#v-adm .bank .big{font-size:clamp(38px,10vw,52px)}
+.asplit{background:var(--pn);border-radius:14px;padding:12px;margin-top:10px}
+.asplit>b{display:block}.asplit>small{display:block;color:var(--mute);font-size:13px}
+.arow2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.arow2 label span{display:block;font-size:13px;color:var(--mute);margin-bottom:4px;white-space:nowrap}
+.arow2 .inp,.asplit .inp{background:var(--card)}
+.arow3{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.1fr) auto;gap:6px}
+.arow4{display:grid;grid-template-columns:4.2em minmax(0,1fr) 6.5em;gap:6px}
+.arow{display:grid;grid-template-columns:4.2em minmax(0,1fr) 5.6em 44px;gap:6px;align-items:center;padding:3px 0}
+.arow .x{width:44px;font-size:14px;font-weight:700}
+.arow .x:not([id]){font-size:20px;font-weight:400}
+.arow .aplus{display:flex;align-items:center;justify-content:center;height:46px;border-radius:12px;border:2px dashed var(--rule);color:var(--mute)}
+.inp.aem{padding:0 4px;font-size:22px;text-align:center}
+.fr3 .nw{display:flex;align-items:center;gap:2px;white-space:nowrap}
+.acrs button{border:2px solid transparent;font-size:14px;font-weight:600}
+.acrs button[aria-pressed=true]{border-color:var(--red);background:var(--card)}
+details.aset{margin-top:10px}
+details.aset>summary{min-height:44px;display:flex;align-items:center;gap:8px;font-weight:700;cursor:pointer;list-style:none}
+details.aset>summary::-webkit-details-marker{display:none}
+details.aset>summary::after{content:"›";margin-left:auto;color:var(--mute);font-size:20px;transition:transform .2s}
+details.aset[open]>summary::after{transform:rotate(90deg)}
+details.aset>summary small{color:var(--mute);font-weight:500;font-size:13px}
+#aSet details.aset{margin-top:0}
+@media (max-width:400px){
+  .acct{flex-wrap:wrap}.acct .seg{flex-basis:100%;max-width:none}
+  .arow3{grid-template-columns:1fr 1fr}.arow3 .inp.num{grid-column:1}.arow3 .btn{grid-column:2;height:46px}
+  .arow{grid-template-columns:3.4em minmax(0,1fr) 4.8em 40px;gap:5px}.arow .x{width:40px}
+  .arow4{grid-template-columns:3.4em minmax(0,1fr) 5.6em}
+}
+@media (max-width:400px){
+  details.aset>summary small{display:none}
+  .arow{grid-template-columns:3.4em minmax(0,1fr) 40px;grid-template-areas:"e n n" "e a x";row-gap:6px;padding:6px 0}
+  .arow+.arow{border-top:1px solid var(--rule)}
+  .arow>.aem,.arow>.aplus{grid-area:e;align-self:start}
+  .arow>input:not(.r){grid-area:n}.arow>input.r{grid-area:a}.arow>.x{grid-area:x}
+}
+#v-adm .p,#v-adm .asplit small{word-break:normal;line-break:strict}
