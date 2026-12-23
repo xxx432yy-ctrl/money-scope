@@ -41,7 +41,8 @@
     </div>
     <div class="card paycard" id="payCard" hidden></div>
     <button class="card hometip" id="homeTip" hidden></button>
-    <div class="chips2" id="payBk"></div>
+    <div class="card" id="billCard" hidden></div>
+    <div class="card" id="payCard2" hidden></div>
     <div class="chips2" id="whoBk" hidden></div>
     <div id="preW" hidden><h2>ワンタップ記録</h2><div class="strip" id="presets"></div></div>
     <div class="card"><div class="h2r"><h2>カテゴリ</h2><button class="lnk" id="catMore" hidden>すべて</button></div><div id="cats"></div></div>
@@ -120,6 +121,19 @@
       <div class="chips" id="icats"></div>
       <div class="brow"><input class="inp" id="ni" placeholder="新しい収入カテゴリ" style="flex:1" aria-label="新しい収入カテゴリ名"><button class="btn" id="addi">追加</button></div>
     </div></details>
+    <details class="grp" id="grpCard"><summary>クレジットカード<small id="csum"></small></summary><div class="in">
+      <div id="clist"></div>
+      <label class="flab" for="cName">カードを登録</label>
+      <div class="grid2">
+        <input class="inp" id="cName" maxlength="20" placeholder="名前（例：楽天カード）">
+        <select class="inp" id="cBrand" aria-label="ブランド"></select>
+        <select class="inp" id="cClose" aria-label="締め日"></select>
+        <div class="cpay"><select class="inp" id="cPm" aria-label="支払月"><option value="1">翌月</option><option value="2">翌々月</option></select><select class="inp" id="cPay" aria-label="支払日"></select></div>
+      </div>
+      <p class="p" id="cHint"></p>
+      <div class="brow"><button class="btn pri" id="cAdd">登録</button><button class="btn" id="cCancel" hidden>やめる</button></div>
+      <p class="p">カードの締め日と支払日は、カード会社のサイトや利用明細で確認できます。カード番号などは入力しません。</p>
+    </div></details>
     <details class="grp"><summary>固定費<small id="fsum"></small></summary><div class="in">
       <div id="flist"></div>
       <label class="flab">新しく登録（毎月自動で記録）</label>
@@ -130,6 +144,7 @@
         <select class="inp" id="fCat" aria-label="カテゴリ"></select>
         <select class="inp" id="fDay" aria-label="日付"></select>
         <select class="inp" id="fPay" aria-label="支払い方法"></select>
+        <select class="inp" id="fCard" aria-label="カード" hidden></select>
       </div>
       <div class="brow"><button class="btn pri" id="fAdd">登録</button></div>
     </div></details>
@@ -215,6 +230,7 @@
       <div><label class="flab" for="fdate">日付</label><input class="inp" type="date" id="fdate"></div>
       <div id="payw"><label class="flab" for="fpay">支払い方法</label><select class="inp" id="fpay"></select></div>
     </div>
+    <div id="cardw" hidden><span class="flab">カード</span><div class="chips" id="fcard"></div></div>
     <label class="flab" for="fmemo">メモ</label><input class="inp" id="fmemo" maxlength="60" placeholder="例：スーパー、ランチ">
     <div id="whoW" hidden><span class="flab">使った人</span><div class="chips" id="fwho"></div></div>
     <div id="fSplitW"><div id="fSplit"></div><p class="rsum" id="fSRest" hidden></p><button type="button" class="lnk" id="fSAdd">＋ カテゴリを分ける</button></div>

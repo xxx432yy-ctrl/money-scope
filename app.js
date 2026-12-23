@@ -1,7 +1,7 @@
 /* Money Scope — 端末内だけで動く家計簿。記録は localStorage（任意で AES-GCM 暗号化）にのみ保存し、外部へは送信しない。 */
 'use strict';
 {
-const VER = '1.13.0';
+const VER = '1.14.0';
 
 // ---------- 小さな道具 ----------
 const $ = s => document.querySelector(s);
@@ -52,7 +52,7 @@ const S = { cur: null, view: 'home', q: '', sample: false, rmode: '6m', calSel: 
 
 function blank() {
   return { v: 2, set: { exp: DEFEXP(), inc: ['給与', '賞与', '副収入', 'その他'], sd: 1, carry: true, lockMin: 1, income: 0, save: 0, hh: 0, lines: 1 },
-    items: [], fixed: [], fixedDone: {}, presets: [], rules: [], memo: {}, wish: [], seen: [], csvMaps: {}, tips: {}, pcat: {}, lastbk: null };
+    items: [], fixed: [], fixedDone: {}, presets: [], rules: [], memo: {}, wish: [], seen: [], csvMaps: {}, tips: {}, pcat: {}, cards: [], lastbk: null };
 }
 function normalize(d) {
   const b = blank();
@@ -66,7 +66,8 @@ function normalize(d) {
   if (!Array.isArray(o.set.incomes)) o.set.incomes = o.set.income > 0 ? [{ id: 'inc1', n: '', amt: o.set.income, day: o.set.sd }] : [];
   o.set.incomes = o.set.incomes.filter(x => x && typeof x === 'object').slice(0, 4).map((x, i) => ({ id: String(x.id || 'inc' + (i + 1)), n: String(x.n || '').slice(0, 10), amt: Math.max(0, Number(x.amt) || 0), day: Math.min(31, Math.max(1, Number(x.day) || 1)) }));
   if (o.set.incomes.length) o.set.income = o.set.incomes.reduce((t, x) => t + x.amt, 0);
-  for (const k of ['items', 'fixed', 'presets', 'rules', 'wish', 'seen']) if (!Array.isArray(o[k])) o[k] = [];
+  for (const k of ['items', 'fixed', 'presets', 'rules', 'wish', 'seen', 'cards']) if (!Array.isArray(o[k])) o[k] = [];
+  o.cards = o.cards.filter(c => c && typeof c === 'object').slice(0, 12).map(c => ({ id: String(c.id || newId()), name: String(c.name || '').slice(0, 20), brand: BRANDS.includes(c.brand) ? c.brand : 'その他', close: Math.min(31, Math.max(1, Number(c.close) || 31)), pay: Math.min(31, Math.max(1, Number(c.pay) || 27)), pm: Number(c.pm) === 2 ? 2 : 1 }));
   for (const k of ['fixedDone', 'memo', 'csvMaps', 'tips', 'pcat']) if (!o[k] || typeof o[k] !== 'object' || Array.isArray(o[k])) o[k] = {};
   if (o._sync && (typeof o._sync !== 'object' || !o._sync.room)) delete o._sync;
   if (o._sync) { const y = o._sync; for (const k of ['h', 't']) if (!y[k] || typeof y[k] !== 'object') y[k] = {}; if (!Array.isArray(y.q)) y.q = []; y.seq = Number(y.seq) || 0; }
@@ -197,7 +198,7 @@ function applyFixed() {
       const date = m + '-' + pad(Math.min(f.day, dim(m))), key = f.id + '|' + m;
       if (date <= T && !D.fixedDone[key]) {
         D.fixedDone[key] = 1;
-        D.items.push({ id: 'fx' + f.id + '_' + m, t: f.t, amt: f.amt, cat: f.cat, date, pay: f.t === 'e' ? f.pay : '', memo: f.memo, ts: Date.now(), src: 'fixed', fid: f.id });
+        D.items.push({ id: 'fx' + f.id + '_' + m, t: f.t, amt: f.amt, cat: f.cat, date, pay: f.t === 'e' ? f.pay : '', memo: f.memo, ts: Date.now(), src: 'fixed', fid: f.id, ...(f.card && f.pay === 'カード' ? { card: f.card } : {}) });
         n++;
       }
       m = shiftM(m, 1);
@@ -208,6 +209,41 @@ function applyFixed() {
 }
 const planned = (f, p) => !f.off && (f.from <= mk(p.to) || p.to >= today());
 const fixedPlan = p => D.fixed.filter(f => f.t === 'e' && planned(f, p)).reduce((s, f) => s + f.amt, 0);
+
+// ---------- クレジットカード（締め日・支払日・引き落とし予定） ----------
+const BRANDS = ['VISA', 'Mastercard', 'JCB', 'American Express', 'Diners Club', 'その他'];
+const BRAND_S = { VISA: 'VISA', Mastercard: 'MC', JCB: 'JCB', 'American Express': 'AMEX', 'Diners Club': 'DC', その他: 'CARD' };
+const mdw = d => md(d) + '(' + WD[wday(d)] + ')';
+const cardName = c => c.name || c.brand;
+const dayLab = (d, suf) => d >= 31 ? '末日' + suf : d + '日' + suf;
+// カード払いの記録がどのカードか（未指定ならメインのカード）
+function cardOf(x) {
+  if (!x || x.pay !== 'カード' || !D.cards.length) return null;
+  return D.cards.find(c => c.id === x.card) || D.cards.find(c => c.id === D.set.mainCard) || D.cards[0];
+}
+const dOf = (m, day) => m + '-' + pad(Math.min(day, dim(m)));
+// 利用日 date の分は、いつ締めて、いつ引き落とされるか（土日は翌営業日）
+function cycleOf(c, date) {
+  const m = mk(date), cm = date <= dOf(m, c.close) ? m : shiftM(m, 1), close = dOf(cm, c.close);
+  const from = dstr(dnum(dOf(shiftM(cm, -1), c.close)) + 1);
+  let pay = dOf(shiftM(cm, c.pm), c.pay), w = wday(pay);
+  if (w === 6) pay = dstr(dnum(pay) + 2); else if (w === 0) pay = dstr(dnum(pay) + 1);
+  return { close, from, pay };
+}
+// これからの引き落とし（カードごと・締め単位）
+function cardBills() {
+  const T = today(), g = {};
+  const get = (c, cy) => { const k = c.id + '|' + cy.close; return g[k] || (g[k] = { card: c, ...cy, amt: 0, plan: 0, items: [] }); };
+  for (const x of D.items) { if (x.t !== 'e') continue; const c = cardOf(x); if (!c) continue; const cy = cycleOf(c, x.date); if (cy.pay < T) continue; const b = get(c, cy); b.amt += x.amt; b.items.push(x); }
+  for (const c of D.cards) get(c, cycleOf(c, T));
+  // まだ記録されていない固定費（カード払い）の予定も足す
+  for (const f of D.fixed) {
+    if (f.off || f.t !== 'e' || f.pay !== 'カード') continue; const c = cardOf({ pay: 'カード', card: f.card }); if (!c) continue;
+    for (let i = 0; i < 2; i++) { const m = shiftM(mk(T), i), d = dOf(m, f.day); if (d <= T || m < f.from || D.fixedDone[f.id + '|' + m]) continue; const cy = cycleOf(c, d), b = g[c.id + '|' + cy.close]; if (b) b.plan += f.amt; }
+  }
+  return Object.values(g).sort((a, b) => a.pay.localeCompare(b.pay) || cardName(a.card).localeCompare(cardName(b.card)));
+}
+const brandTag = c => `<span class="brand" data-b="${esc(BRAND_S[c.brand])}">${esc(BRAND_S[c.brand])}</span>`;
 
 // ---------- 給料が複数ある世帯（夫婦の給料日が別など） ----------
 const incs = () => (D.set.incomes || []);
@@ -296,7 +332,7 @@ const ICMAP = [[/外食|飲み|酒|カフェ|コーヒー/, 'coffee'], [/食|飯
   [/衣|服|ファッション/, 'shirt'], [/交際|贈|プレゼント|冠婚|祝/, 'gift'], [/保険/, 'shield'], [/美容|コスメ|ヘア|ペット/, 'heart'], [/賞与|ボーナス/, 'star'], [/副|投資|配当|利息/, 'up'], [/給|給料|収入/, 'yen'], [/その他/, 'dots']];
 const icKey = (cat, t) => { const s = String(cat || ''); const m = ICMAP.find(([re]) => re.test(s)); return m ? m[1] : t === 'i' ? 'yen' : 'tag'; };
 const icon = (cat, t, size = 20) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[icKey(cat, t)]}</svg>`;
-const itemRow = x => `<button class="it" data-id="${esc(x.id)}"><span class="ic" style="--c:${catColor(x)}" title="${esc(x.cat)}">${icon(x.cat, x.t)}</span><span class="m"><b>${esc(x.memo || x.cat)}</b><small>${esc([x.cat, x.pay, multi() ? whoName(x.who) : '', SRC[x.src]].filter(Boolean).join(' · '))}</small></span><span class="num ${x.t === 'e' ? '' : 'inc'}">${x.t === 'e' ? '' : '+'}${yen(x.amt)}</span></button>`;
+const itemRow = x => `<button class="it" data-id="${esc(x.id)}"><span class="ic" style="--c:${catColor(x)}" title="${esc(x.cat)}">${icon(x.cat, x.t)}</span><span class="m"><b>${esc(x.memo || x.cat)}</b><small>${esc([x.cat, (cardOf(x) ? cardName(cardOf(x)) : x.pay), multi() ? whoName(x.who) : '', SRC[x.src]].filter(Boolean).join(' · '))}</small></span><span class="num ${x.t === 'e' ? '' : 'inc'}">${x.t === 'e' ? '' : '+'}${yen(x.amt)}</span></button>`;
 const short = v => v >= 10000 ? (Math.round(v / 1000) / 10) + '万' : Math.round(v).toLocaleString('ja-JP');
 
 function renderHeader() {
@@ -343,8 +379,7 @@ function renderHome() {
   $('#homeTip').hidden = !tl.length;
   $('#homeTip').innerHTML = tl.length ? `<span><b>見直し提案 ${tl.length}件</b><small><span class="good">年 最大${yen(Math.round(ts * 12 / 100) * 100)}</span> · ${esc(tl[0].title)}${tl.length > 1 ? ' ほか' : ''}</small></span><span class="r">›</span>` : '';
   renderPayCard(c);
-  const pays = ['カード', '電子マネー', '現金', '口座引落'].filter(k => c.byPay[k]);
-  $('#payBk').innerHTML = pays.map(k => `<span class="pill">${esc(k)} <b class="num" style="color:var(--ink)">${yen(c.byPay[k])}</b></span>`).join('');
+  renderPayMethods(c); renderBills();
   const wb = {}; if (multi()) for (const x of c.a) if (x.t === 'e' && x.src !== 'fixed') { const k = whoName(x.who) || '共通'; wb[k] = (wb[k] || 0) + x.amt; }
   const wk = ['共通', ...incOn().map(incName)].filter(k => wb[k]);
   $('#whoBk').hidden = wk.length < 2 && !(wk.length === 1 && wk[0] !== '共通');
@@ -362,6 +397,44 @@ function renderHome() {
   $('#list').innerHTML = Object.keys(g).map(d => { const de = sum(g[d], 'e');
     return `<div class="day"><span>${dlabel(d)}</span><span class="num">${de ? yen(de) : ''}</span></div>` + g[d].map(itemRow).join(''); }).join('')
     || `<p class="empty">${q ? '見つかりません' : '右下の ＋ から記録しましょう'}</p>`;
+}
+
+// 支払い方法ごとの合計（固定費も含む、この期間の支出すべて）
+const PAYC = { 現金: 'var(--gold,#c8a24a)', カード: 'var(--sl)', 電子マネー: 'var(--teal,#2a9d8f)', 口座引落: 'var(--mute)' };
+function renderPayMethods(c) {
+  const el = $('#payCard2'), by = {}, byCard = {};
+  if (S.sample) { el.hidden = true; return; }
+  for (const x of c.a) { if (x.t !== 'e') continue; const k = PAY.includes(x.pay) ? x.pay : '現金'; by[k] = (by[k] || 0) + x.amt; const cd = cardOf(x); if (cd) byCard[cd.id] = (byCard[cd.id] || 0) + x.amt; }
+  const tot = Object.values(by).reduce((t, v) => t + v, 0);
+  el.hidden = !tot; if (!tot) return;
+  const keys = PAY.filter(k => by[k]);
+  el.innerHTML = `<div class="h2r"><h2>支払い方法</h2><span class="lab">合計 ${yen(tot)}</span></div>
+    <div class="pmbar">${keys.map(k => `<i style="width:${by[k] / tot * 100}%;background:${PAYC[k]}"></i>`).join('')}</div>
+    ${keys.map(k => `<div class="pmr"><span><i class="pmd" style="background:${PAYC[k]}"></i>${esc(k)}</span><span class="num">${yen(by[k])}</span><span class="pmp">${Math.round(by[k] / tot * 100)}%</span></div>`
+      + (k === 'カード' && D.cards.length ? D.cards.filter(cd => byCard[cd.id]).map(cd => `<div class="pmr sub"><span>${brandTag(cd)}${esc(cardName(cd))}</span><span class="num">${yen(byCard[cd.id])}</span><span class="pmp"></span></div>`).join('') : '')).join('')}`;
+}
+// カードの引き落とし予定（いつ・いくら）
+function renderBills() {
+  const el = $('#billCard'), T = today();
+  if (S.sample) { el.hidden = true; return; }
+  if (!D.cards.length) {
+    const used = D.items.some(x => x.t === 'e' && x.pay === 'カード');
+    el.hidden = !used;
+    el.innerHTML = used ? '<button class="setup" id="goCard">カードを登録すると、引き落とし日と金額がわかります<b>設定 ›</b></button>' : '';
+    return;
+  }
+  const bills = cardBills().filter(b => b.amt + b.plan > 0 || b.close >= T), near = bills.filter(b => b.amt + b.plan > 0);
+  const next = near[0];
+  el.hidden = false;
+  el.innerHTML = `<div class="h2r"><h2>カードの引き落とし</h2>${next ? `<span class="lab">次回 ${mdw(next.pay)}</span>` : ''}</div>`
+    + (bills.length ? bills.map(b => { const fixed = b.close < T, sum = b.amt + b.plan, days = dnum(b.pay) - dnum(T);
+      return `<details class="bill"><summary><span class="bd"><b>${md(b.pay)}</b><small>${WD[wday(b.pay)]}${days === 0 ? ' · 今日' : days <= 7 ? ' · あと' + days + '日' : ''}</small></span>
+        <span class="bn">${brandTag(b.card)}<span><b>${esc(cardName(b.card))}</b><small>${fixed ? '確定' : '締め前（' + md(b.close) + '締め）'} · ${md(b.from)}〜${md(b.close)}利用分</small></span></span>
+        <span class="num ba ${fixed ? '' : 'tent'}">${yen(sum)}</span></summary>
+        <div class="bil">${b.items.sort((x, y) => y.date.localeCompare(x.date)).map(x => `<div class="bir"><span>${md(x.date)}</span><span>${esc(x.memo || x.cat)}</span><span class="num">${yen(x.amt)}</span></div>`).join('') || '<p class="p">まだ利用がありません</p>'}
+        ${b.plan ? `<div class="bir plan"><span></span><span>固定費の予定</span><span class="num">${yen(b.plan)}</span></div>` : ''}</div></details>`; }).join('')
+      : '<p class="empty">予定はありません</p>')
+    + (near.length > 1 ? `<p class="bsum">これからの引き落とし合計 <b class="num">${yen(near.reduce((t, b) => t + b.amt + b.plan, 0))}</b></p>` : '');
 }
 
 function renderPayCard(c) {
@@ -645,7 +718,10 @@ function renderSet() {
   $('#ecats').innerHTML = D.set.exp.map((c, i) => `<div class="srow"><span>${esc(c.n)}</span><input class="inp r num" inputmode="numeric" data-b="${i}" value="${c.b || ''}" aria-label="${esc(c.n)}の予算"><button class="x" data-dc="${i}" aria-label="${esc(c.n)}を削除">×</button></div>`).join('');
   $('#icats').innerHTML = D.set.inc.map((c, i) => `<button data-di="${i}" aria-label="${esc(c)}を削除">${esc(c)} ×</button>`).join('');
   $('#fsum').textContent = D.fixed.length ? D.fixed.length + '件' : '';
-  $('#flist').innerHTML = D.fixed.map(f => `<div class="fr"><span>${esc(f.memo || f.cat)}<small>毎月${f.day >= 31 ? '末日' : f.day + '日'} · ${esc(f.cat)}${f.off ? ' · 停止中' : ''}</small></span><span class="num ${f.t === 'i' ? 'inc' : ''}">${yen(f.amt)}</span><span><button class="btn sm" data-fo="${esc(f.id)}">${f.off ? '再開' : '停止'}</button><button class="x" data-fd="${esc(f.id)}" aria-label="削除">×</button></span></div>`).join('') || '<p class="p">まだありません</p>';
+  $('#flist').innerHTML = D.fixed.map(f => `<div class="fr"><span>${esc(f.memo || f.cat)}<small>毎月${f.day >= 31 ? '末日' : f.day + '日'} · ${esc(f.cat)}${f.t === 'e' && f.pay ? ' · ' + esc(f.pay === 'カード' && cardOf({ pay: 'カード', card: f.card }) ? cardName(cardOf({ pay: 'カード', card: f.card })) : f.pay) : ''}${f.off ? ' · 停止中' : ''}</small></span><span class="num ${f.t === 'i' ? 'inc' : ''}">${yen(f.amt)}</span><span><button class="btn sm" data-fo="${esc(f.id)}">${f.off ? '再開' : '停止'}</button><button class="x" data-fd="${esc(f.id)}" aria-label="削除">×</button></span></div>`).join('') || '<p class="p">まだありません</p>';
+  const fc = $('#fT').value === 'e' && $('#fPay').value === 'カード' && D.cards.length > 1; $('#fCard').hidden = !fc;
+  if (fc) { const v = $('#fCard').value; $('#fCard').innerHTML = D.cards.map(c => `<option value="${esc(c.id)}">${esc(cardName(c))}</option>`).join(''); $('#fCard').value = D.cards.some(c => c.id === v) ? v : (D.set.mainCard || D.cards[0].id); }
+  renderCards();
   if (!$('#fCat').options.length || $('#fCat').dataset.t !== $('#fT').value) { $('#fCat').innerHTML = catOpts($('#fT').value); $('#fCat').dataset.t = $('#fT').value; }
   $('#psum').textContent = D.presets.length ? D.presets.length + '件' : '';
   $('#plist').innerHTML = D.presets.map(p => `<div class="fr"><span>${esc(p.memo || p.cat)}<small>${esc(p.cat)}${p.pay ? '・' + esc(p.pay) : ''}</small></span><span class="num">${p.amt ? yen(p.amt) : '金額入力'}</span><button class="x" data-pd="${esc(p.id)}" aria-label="削除">×</button></div>`).join('') || '<p class="p">まだありません</p>';
@@ -692,7 +768,13 @@ function quickAdd(p) {
   toast('記録しました：' + (x.memo || x.cat) + ' ' + yen(x.amt), () => { removeIds([x.id]); save(); render(); });
 }
 
-const F = { t: 'e', cat: null, edit: null, touched: false, after: null, splits: [], who: '' };
+const F = { t: 'e', cat: null, edit: null, touched: false, after: null, splits: [], who: '', card: '' };
+function renderFCard() {
+  const on = F.t === 'e' && $('#fpay').value === 'カード' && D.cards.length > 1;
+  $('#cardw').hidden = !on; if (!on) return;
+  if (!D.cards.some(c => c.id === F.card)) F.card = (D.cards.find(c => c.id === D.set.mainCard) || D.cards[0]).id;
+  $('#fcard').innerHTML = D.cards.map(c => `<button type="button" data-cd="${esc(c.id)}" aria-pressed="${c.id === F.card}">${brandTag(c)}${esc(cardName(c))}</button>`).join('');
+}
 function renderWho() {
   const on = multi(); $('#whoW').hidden = !on; if (!on) return;
   if (F.who && !incs().some(x => x.id === F.who)) F.who = '';
@@ -712,7 +794,7 @@ function fillCats() {
   $('#fcat').innerHTML = list.map(n => `<button type="button" data-c="${esc(n)}" aria-pressed="${n === F.cat}">${icon(n, F.t, 16)}${esc(n)}</button>`).join('');
   $('#tE').setAttribute('aria-pressed', F.t === 'e'); $('#tI').setAttribute('aria-pressed', F.t === 'i');
   $('#payw').style.visibility = F.t === 'e' ? 'visible' : 'hidden';
-  renderFSplit();
+  renderFSplit(); if (typeof renderFCard === 'function' && $('#fcard')) renderFCard();
 }
 $('#fpay').innerHTML = PAY.map(p => `<option>${p}</option>`).join('');
 function openForm(x, opts = {}) {
@@ -725,6 +807,7 @@ function openForm(x, opts = {}) {
   $('#fdate').value = x && x.date ? x.date : (T >= p.from && T <= p.to ? T : (T > p.to ? p.to : p.from));
   $('#fdel').hidden = !real; $('#fOpts').hidden = !!real; $('#fPre').checked = false; $('#fFix').checked = false;
   F.who = x && x.id ? x.who || '' : x && x.who != null ? x.who : (LS.get('ms:who') || ''); renderWho();
+  F.card = x && x.card ? x.card : (LS.get('ms:card') || ''); renderFCard();
   $('#ferr').textContent = ''; $('#toast').hidden = true; fillCats(); $('#scrim').hidden = false;
   if (!x || !x.amt) setTimeout(() => $('#famt').focus(), 60);
 }
@@ -734,6 +817,8 @@ $('#tI').addEventListener('click', () => { F.t = 'i'; fillCats(); });
 $('#fcat').addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (b) { F.cat = b.dataset.c; F.touched = true; fillCats(); } });
 $('#fmemo').addEventListener('change', () => { if (!F.touched && !F.edit) { F.cat = catOf($('#fmemo').value, F.t); fillCats(); } });
 $('#fcancel').addEventListener('click', closeForm);
+$('#fpay').addEventListener('change', renderFCard);
+$('#fcard').addEventListener('click', e => { const b = e.target.closest('[data-cd]'); if (b) { F.card = b.dataset.cd; renderFCard(); } });
 $('#fwho').addEventListener('click', e => { const b = e.target.closest('[data-w]'); if (b) { F.who = b.dataset.w; renderWho(); } });
 $('#scrim').addEventListener('click', e => { if (e.target.id === 'scrim') closeForm(); });
 $('#famt').addEventListener('input', e => { const v = toHalf(e.target.value).replace(/[^\d]/g, ''); e.target.value = v ? Number(v).toLocaleString('ja-JP') : ''; fRestText(); });
@@ -757,8 +842,9 @@ $('#form').addEventListener('submit', e => {
   const x = { id: old ? old.id : newId(), t: F.t, cat: main.cat, amt: main.amt, date, pay: F.t === 'e' ? $('#fpay').value : '', memo, ts: old ? old.ts || Date.now() : Date.now() };
   if (old && old.src) x.src = old.src; if (old && old.fid) x.fid = old.fid; if (grp) x.grp = grp;
   if (multi() && F.who) x.who = F.who; else if (!multi() && old && old.who) x.who = old.who;
+  if (x.pay === 'カード' && D.cards.length) { x.card = D.cards.length > 1 ? F.card : D.cards[0].id; LS.set('ms:card', x.card); }
   if (multi()) LS.set('ms:who', F.who);
-  const extra = sp.map(s => ({ id: newId(), t: 'e', cat: s.cat, amt: s.amt, date, pay: x.pay, memo, ts: Date.now() + 1, ...(old && old.src ? { src: old.src } : {}), ...(x.who ? { who: x.who } : {}), grp }));
+  const extra = sp.map(s => ({ id: newId(), t: 'e', cat: s.cat, amt: s.amt, date, pay: x.pay, memo, ts: Date.now() + 1, ...(old && old.src ? { src: old.src } : {}), ...(x.who ? { who: x.who } : {}), ...(x.card ? { card: x.card } : {}), grp }));
   if (memo) learn(memo, F.cat);
   if (!old && $('#fPre').checked) { D.presets.push({ id: newId(), t: F.t, amt, cat: F.cat, pay: x.pay, memo }); if (D.presets.length > 16) D.presets.shift(); }
   if (!old && $('#fFix').checked) {
@@ -984,12 +1070,14 @@ $('#addc').addEventListener('click', () => { const n = $('#nc').value.trim().sli
 $('#icats').addEventListener('click', e => { const b = e.target.closest('[data-di]'); if (!b || D.set.inc.length < 2) return; D.set.inc.splice(+b.dataset.di, 1); save(); renderSet(); });
 $('#addi').addEventListener('click', () => { const n = $('#ni').value.trim().slice(0, 12); if (!n || D.set.inc.includes(n)) return; D.set.inc.push(n); $('#ni').value = ''; save(); renderSet(); });
 $('#fT').addEventListener('change', renderSet);
+$('#fPay').addEventListener('change', renderSet);
 $('#fAmt').addEventListener('input', e => { const v = digits(e.target.value); e.target.value = v ? v.toLocaleString('ja-JP') : ''; });
 $('#fAdd').addEventListener('click', () => {
   const memo = $('#fMemo').value.trim().slice(0, 30), amt = digits($('#fAmt').value), day = Number($('#fDay').value), T = today();
   if (!memo || !amt) return toast('名前と金額を入れてください');
   const from = Math.min(day, dim(mk(T))) <= Number(T.slice(8)) ? shiftM(mk(T), 1) : mk(T);
-  D.fixed.push({ id: newId(), t: $('#fT').value, amt, cat: $('#fCat').value, pay: $('#fT').value === 'e' ? $('#fPay').value : '', memo, day, from });
+  const pay = $('#fT').value === 'e' ? $('#fPay').value : '';
+  D.fixed.push({ id: newId(), t: $('#fT').value, amt, cat: $('#fCat').value, pay, memo, day, from, ...(pay === 'カード' && D.cards.length ? { card: $('#fCard').value } : {}) });
   $('#fMemo').value = $('#fAmt').value = ''; save(); renderSet();
   toast(memo + '：' + mlabel(from) + 'から自動で記録します');
 });
@@ -1004,11 +1092,43 @@ $('#rlist').addEventListener('click', e => { const b = e.target.closest('[data-r
 let resetArm = false;
 $('#rReset').addEventListener('click', () => { if (!resetArm) { resetArm = true; $('#rReset').textContent = 'もう一度押すとリセット'; return; } resetArm = false; $('#rReset').textContent = '覚えた分類をリセット'; D.memo = {}; D.pcat = {}; save(); renderSet(); });
 
+// ---------- 設定：クレジットカード ----------
+const CE = { edit: null };
+$('#cBrand').innerHTML = BRANDS.map(b => `<option>${b}</option>`).join('');
+$('#cClose').innerHTML = [...Array(31)].map((_, i) => `<option value="${i + 1}"${i === 30 ? ' selected' : ''}>${dayLab(i + 1, '締め')}</option>`).join('');
+$('#cPay').innerHTML = [...Array(31)].map((_, i) => `<option value="${i + 1}"${i === 26 ? ' selected' : ''}>${dayLab(i + 1, '払い')}</option>`).join('');
+function renderCards() {
+  $('#csum').textContent = D.cards.length ? D.cards.length + '枚' : '';
+  $('#clist').innerHTML = D.cards.map(c => `<div class="fr"><span>${brandTag(c)}${esc(cardName(c))}<small>${dayLab(c.close, '締め')} · ${c.pm === 2 ? '翌々月' : '翌月'}${dayLab(c.pay, '払い')}${D.cards.length > 1 && (D.set.mainCard || D.cards[0].id) === c.id ? ' · メイン' : ''}</small></span><span></span><span>${D.cards.length > 1 && (D.set.mainCard || D.cards[0].id) !== c.id ? `<button class="btn sm" data-cm="${esc(c.id)}">メイン</button>` : ''}<button class="btn sm" data-ce="${esc(c.id)}">編集</button><button class="x" data-cx="${esc(c.id)}" aria-label="削除">×</button></span></div>`).join('') || '<p class="p">まだありません</p>';
+  $('#cAdd').textContent = CE.edit ? '更新' : '登録'; $('#cCancel').hidden = !CE.edit;
+  const ex = D.cards.find(c => c.id === CE.edit) || { close: Number($('#cClose').value), pay: Number($('#cPay').value), pm: Number($('#cPm').value) };
+  const cy = cycleOf(ex, today());
+  $('#cHint').textContent = `例：今日（${md(today())}）の利用分は ${md(cy.close)} に締めて、${mdw(cy.pay)} に引き落とされます（土日は翌営業日で計算）`;
+}
+for (const id of ['#cClose', '#cPay', '#cPm']) $(id).addEventListener('change', () => { const ex = { close: Number($('#cClose').value), pay: Number($('#cPay').value), pm: Number($('#cPm').value) }, cy = cycleOf(ex, today()); $('#cHint').textContent = `例：今日（${md(today())}）の利用分は ${md(cy.close)} に締めて、${mdw(cy.pay)} に引き落とされます（土日は翌営業日で計算）`; });
+$('#cAdd').addEventListener('click', () => {
+  const v = { name: $('#cName').value.trim().slice(0, 20), brand: $('#cBrand').value, close: Number($('#cClose').value), pay: Number($('#cPay').value), pm: Number($('#cPm').value) === 2 ? 2 : 1 };
+  if (!v.name) { $('#cName').focus(); return toast('カードの名前を入れてください（例：楽天カード）'); }
+  const old = D.cards.find(c => c.id === CE.edit);
+  if (old) Object.assign(old, v); else { if (D.cards.length >= 12) return toast('登録できるのは12枚までです'); D.cards.push({ id: newId(), ...v }); }
+  toast((old ? '更新しました：' : '登録しました：') + v.name + (D.cards.length > 1 && !old ? '（記録するときにカードを選べます）' : ''));
+  CE.edit = null; $('#cName').value = ''; save(); renderSet();
+});
+$('#cCancel').addEventListener('click', () => { CE.edit = null; $('#cName').value = ''; renderSet(); });
+$('#clist').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const c = D.cards.find(x => x.id === (b.dataset.cm || b.dataset.ce || b.dataset.cx)); if (!c) return;
+  if (b.dataset.cm) { D.set.mainCard = c.id; save(); renderSet(); toast(cardName(c) + ' をメインにしました（カードを選ばなかった記録はこのカードで計算）'); }
+  else if (b.dataset.ce) { CE.edit = c.id; $('#cName').value = c.name; $('#cBrand').value = c.brand; $('#cClose').value = String(c.close); $('#cPay').value = String(c.pay); $('#cPm').value = String(c.pm); renderSet(); $('#cName').focus(); }
+  else { const i = D.cards.indexOf(c); D.cards.splice(i, 1); if (D.set.mainCard === c.id) delete D.set.mainCard; save(); renderSet(); toast(cardName(c) + ' を削除しました', () => { D.cards.splice(i, 0, c); save(); renderSet(); }); }
+});
+$('#billCard').addEventListener('click', e => { if (e.target.closest('#goCard')) { S.view = 'set'; render(); const d = $('#grpCard'); d.open = true; d.scrollIntoView(); setTimeout(() => $('#cName').focus(), 100); } });
+
 // ---------- 書き出し・バックアップ ----------
 function csv() {
   const q = v => /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
   const all = [...D.items].sort((a, b) => a.date.localeCompare(b.date));
-  return '﻿日付,区分,カテゴリ,金額,支払い方法,メモ\n' + all.map(x => [x.date, x.t === 'e' ? '支出' : '収入', q(String(x.cat)), x.amt, q(String(x.pay || '')), q(String(x.memo || ''))].join(',')).join('\n');
+  return '﻿日付,区分,カテゴリ,金額,支払い方法,カード,メモ\n' + all.map(x => [x.date, x.t === 'e' ? '支出' : '収入', q(String(x.cat)), x.amt, q(String(x.pay || '')), q(cardOf(x) ? cardName(cardOf(x)) : ''), q(String(x.memo || ''))].join(',')).join('\n');
 }
 async function saveFile(name, text, type) {
   const blob = new Blob([text], { type }), file = new File([blob], name, { type });
@@ -1449,7 +1569,7 @@ window.addEventListener('pagehide', () => { if (D) flush(); });
 const SYNC_URL = 'https://money-scope-sync.xxx-432-yy.workers.dev';
 const SYNC_ON = !/REPLACE_ME/.test(SYNC_URL);
 const SY = { key: null, keyFor: '', ticking: false, last: 0, err: '', members: [], invite: null, joinOpen: false, timer: null };
-const SY_ARR = { i: 'items', f: 'fixed', p: 'presets', w: 'wish' };
+const SY_ARR = { i: 'items', f: 'fixed', p: 'presets', w: 'wish', c: 'cards' };
 const SY_OBJ = ['rules', 'memo', 'tips', 'pcat', 'csvMaps', 'seen', 'onboarded', 'started'];
 const u64 = u => b64(u).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const d64 = s => ub64(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4));
