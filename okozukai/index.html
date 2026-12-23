@@ -24,9 +24,9 @@
 </div></header>
 
 <main>
+  <div class="note" id="due" hidden></div>
+  <div class="kidsel" id="kSel"></div>
   <section id="v-main">
-    <div class="note" id="due" hidden></div>
-    <div class="kidsel" id="kSel"></div>
     <div class="cols">
       <div class="col c1">
         <div class="card" id="recW">
@@ -42,6 +42,25 @@
     </div>
   </section>
 
+  <section id="v-bank" hidden>
+    <div class="cols">
+      <div class="col c1"><div class="card jar" id="jSave"></div><div class="card" id="jPlan"></div></div>
+      <div class="col c2"><div class="card jar" id="jInv"></div><div class="card" id="jHist"></div></div>
+    </div>
+  </section>
+  <section id="v-shop" hidden>
+    <div class="cols">
+      <div class="col c1"><div class="card" id="shAdd"></div></div>
+      <div class="col c2"><div class="card hero" id="shSum"></div><div class="card" id="shLog"></div></div>
+    </div>
+  </section>
+  <section id="v-badge" hidden>
+    <div class="cols">
+      <div class="col c1"><div class="card" id="qz"></div></div>
+      <div class="col c2"><div class="card" id="bdg"></div></div>
+    </div>
+  </section>
+
   <section id="v-set" hidden>
     <div class="h2r"><button class="lnk" id="back">‹ もどる</button><span></span></div>
     <div class="card"><h2>📒 Money Scope とつなぐ<small id="ysum"></small></h2><div id="syncBox"></div></div>
@@ -49,6 +68,12 @@
   </section>
 </main>
 
+<nav class="tabs" id="tabs" hidden aria-label="がめん">
+  <button data-v="main"><span aria-hidden="true">🧹</span>おてつだい</button>
+  <button data-v="bank"><span aria-hidden="true">🐷</span>ちょきん</button>
+  <button data-v="shop"><span aria-hidden="true">🏪</span>おみせ</button>
+  <button data-v="badge"><span aria-hidden="true">🏅</span>バッジ</button>
+</nav>
 <div id="toast" hidden role="status"><span id="tmsg"></span><button id="tact" hidden>元に戻す</button></div>
 <script src="app.js"></script>
 </body>

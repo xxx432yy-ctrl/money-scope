@@ -3,7 +3,7 @@
 // ・こども・お手伝い・金額の設定、支払い、記録の取り消しは、保護者の Money Scope（おこづかいタブ）だけで行う
 // ・Money Scope が作った「こども用の共有」に参加して同期する。記録は端末で暗号化してから送る（サーバーには中身が見えない）
 // ・この端末から送るのは「お手伝いの記録」だけ。家計簿の中身は受け取らない
-const VER = '2.0.0';
+const VER = '2.1.0';
 const SYNC_URL = 'https://money-scope-sync.xxx-432-yy.workers.dev';
 
 const $ = s => document.querySelector(s);
@@ -39,11 +39,11 @@ const kAv = k => k.av || AV[Math.max(0, O.kids.indexOf(k)) % AV.length];
 const kCol = k => KCOL[(k.col ?? Math.max(0, O.kids.indexOf(k))) % KCOL.length];
 const hEm = h => h.em || (EMAP.find(([re]) => re.test(h.n)) || [, '⭐'])[1];
 const TILE = ['#ffe3ec', '#dff0ff', '#fff1d1', '#dcf7e9', '#ece4ff', '#ffe5d9'], TILE_D = ['#4a2236', '#1b3656', '#4a3a16', '#15402f', '#30275a', '#4d2b1f'];
-function blank() { return { v: 2, kids: [], chores: [], done: [], pay: [] }; }
+function blank() { return { v: 2, kids: [], chores: [], done: [], pay: [], bank: [], shop: [], plan: [] }; }
 function normalize(d) {
   const b = blank(); if (!d || typeof d !== 'object') return b;
   const { link, msq, lastbk, ...rest } = d, o = { ...b, ...rest, v: 2 };
-  for (const k of ['kids', 'chores', 'done', 'pay']) o[k] = Array.isArray(o[k]) ? o[k].filter(x => x && typeof x === 'object') : [];
+  for (const k of ['kids', 'chores', 'done', 'pay', 'bank', 'shop', 'plan']) o[k] = Array.isArray(o[k]) ? o[k].filter(x => x && typeof x === 'object') : [];
   o.kids = o.kids.map(k => ({ ...k, id: String(k.id || newId()), n: String(k.n || '').slice(0, 10), base: Math.max(0, Number(k.base) || 0) }));
   o.chores = o.chores.map(h => ({ ...h, id: String(h.id || newId()), n: String(h.n || '').slice(0, 20), amt: Math.max(0, Number(h.amt) || 0) }));
   o.done = o.done.filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x.date)).map(x => ({ ...x, amt: Math.max(0, Number(x.amt) || 0) }));
@@ -83,11 +83,23 @@ function unpaid() {
 }
 
 // ---------- 画面 ----------
+const VIEWS = ['main', 'bank', 'shop', 'badge', 'set'];
 function render() {
   if (!O) return;
-  $('#v-main').hidden = S.view !== 'main'; $('#v-set').hidden = S.view !== 'set';
-  $('#mnav').classList.toggle('off', S.view !== 'main'); $('#mon').textContent = mlabel(S.km);
-  if (S.view === 'main') renderMain(); else renderSet();
+  const ks = kids(); if (!kidOf(S.kid)) S.kid = ks.length ? ks[0].id : '';
+  if (!ks.length && S.view !== 'set') S.view = 'main';
+  for (const v of VIEWS) $('#v-' + v).hidden = S.view !== v;
+  $('#mnav').classList.toggle('off', !['main', 'shop'].includes(S.view) || !ks.length); $('#mon').textContent = mlabel(S.km);
+  $('#tabs').hidden = S.view === 'set' || !ks.length; document.body.classList.toggle('hastabs', !$('#tabs').hidden);
+  for (const b of document.querySelectorAll('#tabs [data-v]')) b.setAttribute('aria-current', b.dataset.v === S.view ? 'page' : 'false');
+  $('#kSel').hidden = S.view === 'set' || ks.length < 2;
+  if (S.view === 'set') $('#due').hidden = true; else { renderKSel(); renderDue(); }
+  ({ main: renderMain, bank: renderBank, shop: renderShop, badge: renderBadge, set: renderSet })[S.view]();
+  if (S.view !== 'set') checkBadges();
+}
+function renderKSel() {
+  const m = S.km;
+  $('#kSel').innerHTML = kids().map(k => `<button data-ks="${esc(k.id)}" aria-pressed="${k.id === S.kid}" style="--kc:${kCol(k)}"><span class="av">${kAv(k)}</span><span>${esc(k.n)}<small class="num">${S.view === 'bank' ? (j => yen(j.s + j.i))(jarOf(k)) : S.view === 'shop' ? 'もうけ ' + yen(shopCalc(k.id, O.shop, m).prof) : yen(kCalc(k, m).due)}</small></span></button>`).join('');
 }
 function renderDue() {
   const el = $('#due'), s = syS();
@@ -96,15 +108,11 @@ function renderDue() {
   el.hidden = !u.length; if (!u.length) { el.innerHTML = ''; return; }
   const cm = mk(today()), past = u.some(x => x.m < cm), tot = u.reduce((s, x) => s + x.rest, 0);
   const who = [...new Set(u.map(x => x.k.n))].join('・');
-  el.innerHTML = `<span><b>${past ? '🎁 おこづかいの日！ おうちの人に見せてね' : '📅 もうすぐ おこづかいの日！'}</b><br><span class="lab">${esc(who)} · ${yen(tot)}</span></span>`;
+  el.innerHTML = (S.view === 'bank' ? '' : `<button class="btn sm red" id="goPlan" data-k="${esc(u[0].k.id)}">わけかたを きめる</button>`) + `<span><b>${past ? '🎁 おこづかいの日！ おうちの人に見せてね' : '📅 もうすぐ おこづかいの日！'}</b><br><span class="lab">${esc(who)} · ${yen(tot)}</span></span>`;
 }
 function renderMain() {
   const ks = kids(), m = S.km, T = today(), cm = mk(T), s = syS();
-  if (!kidOf(S.kid)) S.kid = ks.length ? ks[0].id : '';
   if (!S.kdate || mk(S.kdate) !== m) S.kdate = m === cm ? T : (m < cm ? mEnd(m) : m + '-01');
-  renderDue();
-  $('#kSel').hidden = ks.length < 2;
-  $('#kSel').innerHTML = ks.map(k => `<button data-ks="${esc(k.id)}" aria-pressed="${k.id === S.kid}" style="--kc:${kCol(k)}"><span class="av">${kAv(k)}</span><span>${esc(k.n)}<small class="num">${yen(kCalc(k, m).due)}</small></span></button>`).join('');
   for (const id of ['recW', 'sumW', 'logW']) $('#' + id).hidden = !ks.length;
   const hero = $('#hero');
   if (!ks.length) {
@@ -127,7 +135,7 @@ function renderMain() {
     ${stars ? `<div class="stars" aria-label="お手伝い ${c.done.length}回">${stars}</div>` : ''}
     <div class="eq"><span>基本のおこづかい</span><span class="num">${yen(c.base)}</span><span>お手伝い ${c.done.length}回</span><span class="num">${yen(c.work)}</span>${c.paid ? `<span>もらった</span><span class="num">−${yen(c.paid)}</span>` : ''}<span class="tot">${c.paid ? 'これからもらう' : '合計'}</span><span class="num tot">${yen(Math.max(0, c.paid ? c.rest : c.due))}</span></div>
     ${pays ? `<div class="pays">${pays}</div>` : ''}
-    <p class="p">${msg}</p>`;
+    <p class="p">${msg}</p>${c.rest > 0 && m <= cm && (ended || dnum(mEnd(m)) - dnum(T) <= 2) ? '<div class="brow" style="margin-bottom:0"><button class="btn red" id="goPlan" style="flex:1">🫙 わけかたを きめよう</button></div>' : ''}`;
   const di = $('#kDate'); di.value = S.kdate; di.min = m + '-01'; di.max = mEnd(m) < T ? mEnd(m) : T;
   const cnt = {}; for (const x of c.done) if (x.date === S.kdate) cnt[x.cid] = (cnt[x.cid] || 0) + 1;
   $('#kChores').innerHTML = chores().map((h, i) => `<button data-kc="${esc(h.id)}"${m > cm ? ' disabled' : ''} style="--tc:${TILE[i % TILE.length]};--td:${TILE_D[i % TILE_D.length]}"><span class="em" aria-hidden="true">${hEm(h)}</span><b>${esc(h.n)}</b><small class="num">${yen(h.amt)}</small>${cnt[h.id] ? `<i class="kcnt">${cnt[h.id]}</i>` : ''}</button>`).join('')
@@ -159,6 +167,270 @@ $('#v-main').addEventListener('click', e => {
   }
 });
 
+// ---------- 3つのびん（つかう・ためる・ふやす）とおみせ：計算（Money Scope とこども用アプリで同じ） ----------
+// 記録：bank {id, kid, jar:'s'(ためる)|'i'(ふやす), amt(入れたら+・出したら−), date, ts, memo, pid(支払いと一緒に入れた分)}
+// ・ためる：月末にあるお金に、保護者が決めた利息（1か月あたり％、kid.rh=[{m, r}]）がつく
+// ・ふやす：その月のはじめにあったお金が、S&P500（アメリカの大きな会社の株）の月の変化と同じだけ増えたり減ったりする
+// ・利息・増減は記録として保存せず、記録と株価データから毎回計算する（どの端末でも同じ結果になる）
+const rateFor = (k, m) => { let r = 0; for (const e of [...(Array.isArray(k.rh) ? k.rh : [])].sort((a, b) => String(a.m).localeCompare(String(b.m)))) if (e.m <= m) r = Math.max(0, Number(e.r) || 0); return r; };
+function jarCalc(k, bank, idx, payOk) {
+  const es = bank.filter(x => !x.del && x.kid === k.id && (!x.pid || payOk(x.pid)) && /^\d{4}-\d{2}-\d{2}$/.test(x.date)).sort((a, b) => a.date.localeCompare(b.date) || (a.ts || 0) - (b.ts || 0));
+  const cm = mk(today()), out = { s: 0, i: 0, put: 0, int: 0, gain: 0, hist: [], es };
+  if (!es.length) return out;
+  const by = {}; for (const x of es) (by[mk(x.date)] = by[mk(x.date)] || []).push(x);
+  let s = 0, i = 0, put = 0;
+  for (let m = mk(es[0].date); m <= cm; m = shiftM(m, 1)) {
+    const a = idx && idx[m], b = idx && idx[shiftM(m, -1)], ret = a && b ? a / b - 1 : null;
+    const gain = ret != null && i > 0 ? Math.round(i * ret) : 0; i += gain;
+    let inS = 0, inI = 0;
+    for (const x of by[m] || []) { const v = Number(x.amt) || 0; if (x.jar === 'i') { i += v; put += v; inI += v; } else { s += v; inS += v; } }
+    const intr = m < cm && s > 0 ? Math.floor(s * rateFor(k, m) / 100) : 0; s += intr;
+    out.hist.push({ m, s, i, int: intr, gain, ret, inS, inI });
+    out.int += intr; out.gain += gain;
+  }
+  out.s = s; out.i = i; out.put = put; return out;
+}
+// おみせ：shop {id, kid, t:'sale'|'cost', n, amt, date, ts, ok(保護者が確かめた)}
+function shopCalc(kid, shop, m) {
+  const es = shop.filter(x => !x.del && x.kid === kid && (!m || mk(x.date) === m)), ok = es.filter(x => x.ok);
+  const sale = ok.filter(x => x.t === 'sale').reduce((a, x) => a + (Number(x.amt) || 0), 0), cost = ok.filter(x => x.t === 'cost').reduce((a, x) => a + (Number(x.amt) || 0), 0);
+  return { es, sale, cost, prof: sale - cost, wait: es.filter(x => !x.ok).length };
+}
+// 株価データ（同じサイトの okozukai/index.json。毎月 GitHub Actions で更新）
+const IDX = { m: null, label: 'アメリカの大きな会社の株（S&P500）', t: 0 };
+function idxLoad(key) { try { const d = JSON.parse(localStorage.getItem(key) || 'null'); if (d && d.m) { IDX.m = d.m; IDX.label = d.label || IDX.label; } } catch (_) {} }
+async function idxFetch(url, key, after) {
+  if (Date.now() - IDX.t < 6 * 3600e3) return; IDX.t = Date.now();
+  try {
+    const r = await fetch(url + '?d=' + today(), { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' }); if (!r.ok) return;
+    const d = await r.json(); if (!d || typeof d.m !== 'object') return;
+    const m = {}; for (const [k, v] of Object.entries(d.m)) if (/^\d{4}-\d{2}$/.test(k) && Number(v) > 0) m[k] = Number(v);
+    const ch = JSON.stringify(m) !== JSON.stringify(IDX.m || {}); IDX.m = m; IDX.label = typeof d.label === 'string' ? d.label.slice(0, 40) : IDX.label;
+    try { localStorage.setItem(key, JSON.stringify({ m, label: IDX.label })); } catch (_) {}
+    if (ch && after) after();
+  } catch (_) {}
+}
+
+// ---------- まなび：ちょきん（3つのびん）・おみせ・バッジ・クイズ ----------
+const payOk = pid => O.pay.some(p => p.id === pid && !p.del);
+const jarOf = k => jarCalc(k, O.bank, IDX.m, payOk);
+const IDXN = () => (IDX.label || '').includes('S&P') ? 'アメリカの かぶ' : 'かぶ';
+
+// ちょきん
+function renderBank() {
+  const k = kidOf(S.kid); if (!k) return;
+  const J = jarOf(k), cm = mk(today()), r = rateFor(k, cm), g = k.goal && Number(k.goal.amt) > 0 ? k.goal : null;
+  for (const id of ['jSave', 'jInv', 'jPlan', 'jHist']) $('#' + id).style.setProperty('--kc', kCol(k));
+  const pct = g ? Math.max(0, Math.min(100, Math.round(J.s / g.amt * 100))) : 0;
+  $('#jSave').innerHTML = `<h2>🐷 ためる びん</h2>
+    <div class="bank"><span class="jem" aria-hidden="true">🫙</span><span class="big num">${yen(J.s)}</span></div>
+    ${g ? `<div class="goal"><div class="gl"><span class="gem" aria-hidden="true">${esc(g.em || '🎁')}</span><b>${esc(g.n || 'もくひょう')}</b><span class="num">${yen(g.amt)}</span></div>
+      <div class="bar" role="progressbar" aria-label="もくひょうまで" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div>
+      <p class="p">${J.s >= g.amt ? '🎉 もくひょう たっせい！ おうちの人に はなしてね' : `あと <b class="num">${yen(g.amt - J.s)}</b>（${pct}%）`}</p></div>`
+      : '<p class="p">🎯 ほしい もの（もくひょう）は、おうちの人と いっしょに きめてね</p>'}
+    <p class="p">${r > 0 ? `💰 まいつき <b>${r}%</b> の りそく（おまけ）が つくよ。こんげつの おわりに <b class="num">${yen(Math.floor(Math.max(0, J.s) * r / 100))}</b> ふえる よてい` : '💰 りそく（あずけると つく おまけ）は、おうちの人が きめるよ'}</p>`;
+  const st = J.i <= 0 ? '🌰' : J.i < 300 ? '🌱' : J.i < 1000 ? '🌿' : J.i < 3000 ? '🪴' : '🌳';
+  const diff = J.i - J.put, last = [...J.hist].reverse().find(h => h.ret != null);
+  const lm = last || (() => { const pm = shiftM(cm, -1), a = IDX.m && IDX.m[pm], b = IDX.m && IDX.m[shiftM(pm, -1)]; return a && b ? { m: pm, ret: a / b - 1, gain: 0 } : null; })();
+  $('#jInv').innerHTML = `<h2>🌳 ふやす びん</h2>
+    <div class="bank"><span class="tree" aria-hidden="true">${st}</span><span class="big num">${yen(J.i)}</span></div>
+    ${J.put > 0 || J.i > 0 ? `<div class="eq"><span>いれた おかね</span><span class="num">${yen(J.put)}</span><span class="tot">${diff >= 0 ? 'ふえた ぶん' : 'へった ぶん'}</span><span class="num tot ${diff > 0 ? 'good' : diff < 0 ? 'exp' : ''}">${diff > 0 ? '+' : ''}${yen(diff)}</span></div>` : '<p class="p">おうちの人が ふやすびんに おかねを いれると、ここで そだつよ</p>'}
+    ${lm ? `<p class="p">${Number(lm.m.slice(5))}月は ${IDXN()}が <b>${Math.abs(lm.ret * 100).toFixed(1)}%</b> ${lm.ret >= 0 ? 'あがって 📈' : 'さがって 📉'}${lm.gain ? `、ふやすびんが <b class="num">${yen(Math.abs(lm.gain))}</b> ${lm.gain > 0 ? 'ふえたよ' : 'へったよ'}` : ''}</p>` : (IDX.m ? '' : '<p class="p">かぶの データを よみこみ中…</p>')}
+    ${invChart(J)}${retChips()}
+    <p class="p">ふやすびんの おかねは、${esc(IDX.label)}と おなじように ふえたり へったり するよ。へる ことも あるけど、ながく まつと ふえる ことが おおいよ。</p>`;
+  renderPlan(k);
+  const rows = [...J.hist].reverse().slice(0, 6).filter(h => h.inS || h.inI || h.int || h.gain);
+  $('#jHist').innerHTML = '<h2>📒 びんの きろく</h2>' + (rows.map(h => `<div class="day"><span>${mlabel(h.m)}</span><span></span></div>`
+    + (h.inS ? `<div class="fr"><span>🐷 ためるびんに ${h.inS > 0 ? 'いれた' : 'だした'}</span><span></span><span class="num">${h.inS > 0 ? '+' : ''}${yen(h.inS)}</span></div>` : '')
+    + (h.int ? `<div class="fr"><span>💰 りそく（おまけ）</span><span></span><span class="num good">+${yen(h.int)}</span></div>` : '')
+    + (h.inI ? `<div class="fr"><span>🌳 ふやすびんに ${h.inI > 0 ? 'いれた' : 'だした'}</span><span></span><span class="num">${h.inI > 0 ? '+' : ''}${yen(h.inI)}</span></div>` : '')
+    + (h.gain ? `<div class="fr"><span>${h.gain > 0 ? '📈' : '📉'} かぶの うごき</span><span></span><span class="num ${h.gain > 0 ? 'good' : 'exp'}">${h.gain > 0 ? '+' : ''}${yen(h.gain)}</span></div>` : '')).join('')
+    || '<p class="empty">まだ きろくが ないよ</p>');
+}
+function invChart(J) {
+  let c = 0; const pu = J.hist.map(h => (c += h.inI)), h = J.hist.slice(-12), p = pu.slice(-12);
+  if (h.length < 2) return '';
+  const vs = h.map(x => x.i), W = 320, H = 120, mx = Math.max(1, ...vs, ...p), mn = Math.min(0, ...vs, ...p);
+  const X = i => 10 + i * (W - 20) / (h.length - 1), Y = v => H - 18 - (v - mn) / (mx - mn || 1) * (H - 30);
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="ふやすびんの うごき（さいきん ${h.length}か月）">
+    <polyline class="cp" points="${p.map((v, i) => X(i) + ',' + Y(v)).join(' ')}"/><polyline class="ci" points="${vs.map((v, i) => X(i) + ',' + Y(v)).join(' ')}"/>
+    <circle class="cd" cx="${X(h.length - 1)}" cy="${Y(vs[vs.length - 1])}" r="5"/>
+    <text x="10" y="${H - 2}">${Number(h[0].m.slice(5))}月</text><text x="${W - 10}" y="${H - 2}" text-anchor="end">${Number(h[h.length - 1].m.slice(5))}月</text></svg>
+    <div class="leg"><span class="lci">━ ふやすびん</span><span class="lcp">┅ いれた おかね</span></div>`;
+}
+function retChips() {
+  if (!IDX.m) return '';
+  const ms = Object.keys(IDX.m).sort().slice(-7), out = [];
+  for (let j = 1; j < ms.length; j++) { const r = IDX.m[ms[j]] / IDX.m[ms[j - 1]] - 1; out.push(`<span class="rc ${r >= 0 ? 'up' : 'dn'}">${Number(ms[j].slice(5))}月 ${r >= 0 ? '▲' : '▼'}${Math.abs(r * 100).toFixed(1)}%</span>`); }
+  return `<div class="rets" aria-label="${esc(IDX.label)}の うごき">${out.join('')}</div>`;
+}
+// おこづかいの わけかた（こどもが決めて、保護者が支払うときに使う）
+const planStep = rest => rest >= 1000 ? 100 : 10;
+function planTarget(k) { const u = unpaid().filter(x => x.k.id === k.id); return u.length ? u[0] : null; }
+function renderPlan(k) {
+  const el = $('#jPlan'), u = planTarget(k);
+  if (!u) { el.innerHTML = '<h2>🫙 おこづかいの わけかた</h2><p class="p">おこづかいの日（つきの おわり）に、ここで「つかう・ためる・ふやす」の 3つの びんに わけるよ。</p><div class="jars3 mini"><div class="j3"><span class="jem">🍭</span><b>つかう</b><small>いま ほしい ものに</small></div><div class="j3"><span class="jem">🐷</span><b>ためる</b><small>もくひょうの ために</small></div><div class="j3"><span class="jem">🌳</span><b>ふやす</b><small>かぶで そだてる</small></div></div>'; return; }
+  const pl = O.plan.find(x => x.id === k.id + ':' + u.m && !x.del) || { s: 0, i: 0 }, s = Math.min(pl.s || 0, u.rest), i = Math.min(pl.i || 0, u.rest - s), use = u.rest - s - i;
+  const row = (j, em, n, v, ed) => `<div class="j3"><span class="jem" aria-hidden="true">${em}</span><b>${n}</b><span class="num jv">${yen(v)}</span>${ed ? `<span class="stp"><button class="sb" data-pj="${j}" data-d="-1" aria-label="${n}を へらす"${v <= 0 ? ' disabled' : ''}>−</button><button class="sb" data-pj="${j}" data-d="1" aria-label="${n}を ふやす"${use <= 0 ? ' disabled' : ''}>＋</button></span>` : '<small>のこり ぜんぶ</small>'}</div>`;
+  el.innerHTML = `<h2>🫙 ${Number(u.m.slice(5))}月の おこづかい ${yen(u.rest)} を わけよう</h2>
+    <div class="jars3">${row('u', '🍭', 'つかう', use, false)}${row('s', '🐷', 'ためる', s, true)}${row('i', '🌳', 'ふやす', i, true)}</div>
+    <p class="p">きめたら おうちの人に みせてね。おうちの人が しはらう ときに、この とおりに びんに いれるよ。</p>`;
+}
+function planBump(j, d) {
+  const k = kidOf(S.kid), u = k && planTarget(k); if (!u) return;
+  const id = k.id + ':' + u.m; let pl = O.plan.find(x => x.id === id);
+  if (!pl) { pl = { id, kid: k.id, m: u.m, s: 0, i: 0 }; O.plan.push(pl); }
+  delete pl.del; const st = planStep(u.rest), other = j === 's' ? (pl.i || 0) : (pl.s || 0);
+  pl[j] = Math.max(0, Math.min(u.rest - other, (pl[j] || 0) + d * st)); pl.ts = Date.now(); reSave();
+}
+
+// おみせ
+const SH_CH = { sale: ['かたたたき', 'おてがみ', 'しおり', 'え', 'おりがみ', 'マッサージ'], cost: ['かみ', 'ペン', 'シール', 'ざいりょう', 'どうぐ'] };
+function renderShop() {
+  const k = kidOf(S.kid); if (!k) return;
+  const m = S.km, cm = mk(today()), C = shopCalc(k.id, O.shop, m), t = S.shT || 'sale';
+  for (const id of ['shAdd', 'shSum', 'shLog']) $('#' + id).style.setProperty('--kc', kCol(k));
+  const keep = document.activeElement && document.activeElement.id === 'shN';
+  if (!keep) $('#shAdd').innerHTML = `<h2>🏪 ${esc(k.n)}の おみせ</h2>
+    <div class="seg"><button data-st="sale" aria-pressed="${t === 'sale'}">💰 うれた！</button><button data-st="cost" aria-pressed="${t === 'cost'}">🧺 ざいりょうを かった</button></div>
+    <label class="flab" for="shN">${t === 'sale' ? 'なにが うれた？' : 'なにを かった？'}</label>
+    <input class="inp" id="shN" maxlength="20" placeholder="${t === 'sale' ? 'かたたたき など' : 'かみ など'}">
+    <div class="chips">${SH_CH[t].map(c => `<button data-sc="${c}">${c}</button>`).join('')}</div>
+    <span class="flab">いくら？</span>
+    <div class="amt num" id="shA">${yen(S.shA || 0)}</div>
+    <div class="chips">${[10, 50, 100, 500].map(v => `<button class="num" data-sa="${v}">+${v}</button>`).join('')}<button data-sa="0">0に もどす</button></div>
+    <div class="brow"><button class="btn red" id="shGo" style="flex:1"${m > cm ? ' disabled' : ''}>きろくする</button></div>`;
+  else $('#shA').textContent = yen(S.shA || 0);
+  if (!keep) $('#shN').value = S.shN || '';
+  $('#shSum').innerHTML = `<h2>📊 ${Number(m.slice(5))}月の おみせ</h2>
+    <div class="eq"><span>うりあげ（うれた おかね）</span><span class="num">${yen(C.sale)}</span><span>ざいりょうひ（つかった おかね）</span><span class="num">${C.cost ? '−' : ''}${yen(C.cost)}</span><span class="tot">もうけ</span><span class="num tot ${C.prof > 0 ? 'good' : C.prof < 0 ? 'exp' : ''}">${yen(C.prof)}</span></div>
+    <p class="p">もうけ ＝ うりあげ − ざいりょうひ</p>${C.wait ? `<p class="p">⏳ おうちの人の かくにん まち ${C.wait}こ（かくにん されると けいさんに はいるよ）</p>` : ''}`;
+  $('#shLog').innerHTML = '<h2>📝 おみせの きろく</h2>' + ([...C.es].sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts).map(x => `<div class="fr"><span>${x.t === 'sale' ? '💰' : '🧺'} ${esc(x.n)}<small>${md(x.date)} · ${x.ok ? '✅ かくにん ずみ' : '⏳ かくにん まち'}</small></span><span></span><span class="num ${x.t === 'sale' ? 'good' : ''}">${x.t === 'sale' ? '+' : '−'}${yen(x.amt)}</span></div>`).join('') || '<p class="empty">うれたら「うれた！」で きろくしよう</p>');
+}
+function shopAdd() {
+  const k = kidOf(S.kid), t = S.shT || 'sale', amt = S.shA || 0; if (!k) return;
+  if (!amt) return toast('いくらか えらんでね');
+  const m = S.km, T = today(), n = (S.shN || '').trim().slice(0, 20) || (t === 'sale' ? 'うれた もの' : 'ざいりょう');
+  const x = { id: newId(), kid: k.id, t, n, amt, date: mk(T) === m ? T : (m < mk(T) ? mEnd(m) : T), ts: Date.now(), ok: false };
+  O.shop.push(x); S.shN = ''; S.shA = 0; const el = $('#shN'); if (el) { el.value = ''; el.blur(); } reSave();
+  toast((t === 'sale' ? '💰 ' : '🧺 ') + n + ' ' + yen(amt) + ' を きろくしたよ', () => { x.del = 1; reSave(); });
+}
+
+// バッジ
+const BADGES = [
+  { id: 'c1', em: '🧹', n: 'はじめての おてつだい', how: 'おてつだいを 1かい', t: c => c.done >= 1 },
+  { id: 'c10', em: '🌟', n: 'おてつだい 10かい', how: 'ぜんぶで 10かい', t: c => c.done >= 10 },
+  { id: 'c50', em: '🏆', n: 'おてつだい 50かい', how: 'ぜんぶで 50かい', t: c => c.done >= 50 },
+  { id: 'c100', em: '👑', n: 'おてつだい 100かい', how: 'ぜんぶで 100かい', t: c => c.done >= 100 },
+  { id: 'p1', em: '🎁', n: 'はじめての おこづかい', how: 'おこづかいを もらう', t: c => c.paid },
+  { id: 's1', em: '🐷', n: 'はじめての ちょきん', how: 'ためるびんに いれる', t: c => c.es.some(x => x.jar !== 'i' && x.amt > 0) },
+  { id: 'in', em: '💰', n: 'りそくを もらった', how: 'りそくが つく', t: c => c.J.int > 0 },
+  { id: 'gl', em: '🎯', n: 'もくひょう たっせい', how: 'ためるびんが もくひょうに とどく', t: c => c.goal > 0 && c.J.s >= c.goal },
+  { id: 'i1', em: '🌱', n: 'はじめての とうし', how: 'ふやすびんに いれる', t: c => c.es.some(x => x.jar === 'i' && x.amt > 0) },
+  { id: 'ig', em: '🌳', n: 'きが そだった', how: 'ふやすびんが いれた おかねより ふえる', t: c => c.J.put > 0 && c.J.i > c.J.put },
+  { id: 'ih', em: '☔', n: 'へっても まった', how: 'かぶが さがっても ふやすびんを つづける', t: c => c.J.i > 0 && c.J.hist.some(h => h.gain < 0) },
+  { id: 'sh', em: '🏪', n: 'おみせ オープン', how: 'おみせで はじめて うれる', t: c => c.shop.some(x => x.ok && x.t === 'sale') },
+  { id: 'pr', em: '💹', n: 'もうけが でた', how: 'ひと月の もうけが プラス', t: c => c.prof },
+  { id: 'qz', em: '🧠', n: 'クイズ まんてん', how: 'クイズで 3もん ぜんぶ せいかい', t: c => c.qz.some(q => q.best >= 3) },
+  { id: 'q3', em: '📚', n: 'クイズ 3か月', how: '3つの つきで クイズに ちょうせん', t: c => c.qz.length >= 3 }
+];
+function badgeCtx(k) {
+  const shop = live(O.shop).filter(x => x.kid === k.id), J = jarOf(k), ms = [...new Set(shop.map(x => mk(x.date)))];
+  return { done: live(O.done).filter(x => x.kid === k.id).length, paid: live(O.pay).some(p => p.kid === k.id), J, es: J.es, goal: k.goal ? Number(k.goal.amt) || 0 : 0, shop,
+    prof: ms.some(m => shopCalc(k.id, O.shop, m).prof > 0), qz: Object.entries(O.qz || {}).filter(([key]) => key.startsWith(k.id + ':')).map(([, v]) => v) };
+}
+function earned(k) { const c = badgeCtx(k), e = new Set((O.bseen && O.bseen[k.id]) || []); for (const b of BADGES) if (b.t(c)) e.add(b.id); return e; }
+function checkBadges() {
+  const ks = kids(); if (!ks.length) return;
+  if (!O.bseen) { O.bseen = {}; for (const k of ks) O.bseen[k.id] = [...earned(k)]; save(); return; }
+  for (const k of ks) {
+    const seen = O.bseen[k.id] || (O.bseen[k.id] = []), nw = [...earned(k)].filter(id => !seen.includes(id)); if (!nw.length) continue;
+    seen.push(...nw); save();
+    if (k.id === S.kid) { const b = BADGES.find(x => x.id === nw[nw.length - 1]); setTimeout(() => party(kAv(k) + ' ' + k.n, b.em, 'バッジ「' + b.n + '」 ゲット！'), 900); }
+  }
+}
+function renderBadge() {
+  const k = kidOf(S.kid); if (!k) return;
+  const e = earned(k);
+  $('#bdg').innerHTML = `<h2>🏅 ${esc(k.n)}の バッジ <small>${[...e].filter(id => BADGES.some(b => b.id === id)).length} / ${BADGES.length}</small></h2>
+    <div class="bgrid">${BADGES.map(b => `<div class="bd${e.has(b.id) ? ' on' : ''}"><span class="be" aria-hidden="true">${e.has(b.id) ? b.em : '❔'}</span><b>${b.n}</b><small>${b.how}</small></div>`).join('')}</div>`;
+  renderQuiz(k);
+}
+
+// クイズ（月に1回・3もん。こどもの記録から作る問題もまぜる）
+const hnum = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
+const rng = seed => () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const shuf = (a, r) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const QBANK = [
+  ['おてつだいを たくさん すると、おこづかいは どうなる？', ['ふえる', 'へる', 'かわらない'], 'はたらくと、その ぶん おかねが もらえるよ。おとなも はたらいて「きゅうりょう」を もらっているよ。'],
+  ['はたらいて もらう おかねを なんと いう？', ['きゅうりょう', 'おつり', 'おとしだま'], 'おとなは かいしゃや おみせで はたらいて、きゅうりょうを もらうよ。'],
+  ['ぎんこうに あずけた おかねに つく「おまけ」は？', ['りそく', 'おつり', 'ぜいきん'], 'あずけて おくと、りそくが ついて すこし ふえるよ。'],
+  ['りそくが つく とき、ながく あずけるほど おかねは？', ['どんどん ふえる', 'へっていく', 'かわらない'], 'りそくにも りそくが つくから、ながく まつほど ふえるよ。'],
+  ['ふやすびん（かぶ）の おかねは どうなる？', ['ふえたり へったり する', 'ぜったい ふえる', 'ぜったい へらない'], 'かぶの ねだんは、かいしゃが げんきか どうかで かわるよ。'],
+  ['かぶが さがって おかねが へったら、どうする？', ['あわてずに ながく まつ', 'すぐに ぜんぶ だす', 'なきながら わすれる'], 'ながい めで みると、かぶは ふえて きた ことが おおいよ。'],
+  ['おみせの もうけは どう けいさんする？', ['うりあげ − ざいりょうひ', 'うりあげ ＋ ざいりょうひ', 'ざいりょうひ だけ'], 'うれた おかねから、つかった おかねを ひいた のこりが もうけだよ。'],
+  ['ざいりょうひが たかく なると、もうけは？', ['へる', 'ふえる', 'かわらない'], 'つかう おかねが ふえると、のこる おかねが へるよ。'],
+  ['おみせで たくさん うれる ために できる ことは？', ['かう ひとが よろこぶ ものを かんがえる', 'ねだんを すごく たかく する', 'だまって まつ'], 'あいての ほしい ものを かんがえるのが、おみせの コツだよ。'],
+  ['100えんの おかしを 3こ かうと いくら？', ['300えん', '103えん', '30えん'], '100えんが 3かいで 300えんだね。'],
+  ['ほしい ものが ある とき、さいしょに する ことは？', ['ほんとうに ほしいか かんがえる', 'すぐ かう', 'ともだちの まねを する'], 'ちょっと まって かんがえると、むだづかいが へるよ。'],
+  ['おこづかいを 3つの びんに わける いいところは？', ['いまも さきも たのしめる', 'すぐ なくなる', 'かぞえやすい だけ'], 'つかう・ためる・ふやすで、いまの たのしみと さきの たのしみを どっちも だいじに できるよ。'],
+  ['1000えん ためたい。まいつき 100えん ためると なんかげつ？', ['10かげつ', '1かげつ', '100かげつ'], '100えんが 10かいで 1000えんだね。'],
+  ['じぶんで おみせを やって かせぐ ことを なんと いう？', ['けいえい', 'ちょきん', 'おつかい'], 'なにを うるか、いくらに するかを きめるのが「けいえい」だよ。']
+].map(([q, a, why]) => ({ q, a, why }));
+function quizFor(k, m) {
+  const r = rng(hnum(k.id + m)), pm = shiftM(m, -1), J = jarOf(k), g = k.goal && Number(k.goal.amt) > 0 ? k.goal : null, mine = [];
+  if (g && J.s < g.amt) { const c = g.amt - J.s; mine.push({ q: `${g.em || '🎁'}${g.n || 'もくひょう'}（${yen(g.amt)}）まで、ためるびんは あと いくら？`, a: [yen(c), yen(g.amt), yen(c + 100)], why: `${yen(g.amt)} − いま ${yen(J.s)} ＝ ${yen(c)} だよ。` }); }
+  const h = J.hist.find(x => x.m === pm);
+  if (h && h.ret != null && J.i > 0) mine.push({ q: `${Number(pm.slice(5))}月、ふやすびんは どうなった？`, a: h.gain > 0 ? ['ふえた', 'へった', 'かわらない'] : h.gain < 0 ? ['へった', 'ふえた', 'かわらない'] : ['かわらない', 'ふえた', 'へった'], why: `${IDXN()}が ${Math.abs(h.ret * 100).toFixed(1)}% ${h.ret >= 0 ? 'あがった' : 'さがった'}からだよ。` });
+  const n = live(O.done).filter(x => x.kid === k.id && mk(x.date) === pm).length;
+  if (n > 0) mine.push({ q: `${Number(pm.slice(5))}月は おてつだいを なんかい した？`, a: [n + 'かい', (n + 3) + 'かい', Math.max(0, n - 2) === n ? (n + 1) + 'かい' : Math.max(0, n - 2) + 'かい'], why: `「きろく」を みると わかるよ。${n}かいも がんばったね！` });
+  const sc = shopCalc(k.id, O.shop, pm);
+  if (sc.sale > 0 && sc.cost > 0) mine.push({ q: `${Number(pm.slice(5))}月、うりあげ ${yen(sc.sale)}・ざいりょうひ ${yen(sc.cost)}。もうけは？`, a: [yen(sc.prof), yen(sc.sale + sc.cost), yen(sc.sale)], why: `${yen(sc.sale)} − ${yen(sc.cost)} ＝ ${yen(sc.prof)} だよ。` });
+  const qs = [...shuf(mine, r).slice(0, 2)]; for (const q of shuf(QBANK, r)) { if (qs.length >= 3) break; qs.push(q); }
+  return qs.map(q => { const o = shuf(q.a.map((t, i) => ({ t, ok: i === 0 })), r); return { q: q.q, a: o.map(x => x.t), c: o.findIndex(x => x.ok), why: q.why }; });
+}
+function renderQuiz(k) {
+  const el = $('#qz'), m = mk(today()), key = k.id + ':' + m, rec = (O.qz || {})[key], z = S.qz && S.qz.key === key ? S.qz : null;
+  if (!z) {
+    el.innerHTML = `<h2>🧠 ${Number(m.slice(5))}月の おかね クイズ</h2>` + (rec ? `<p class="qres">${'⭐'.repeat(rec.last)}${'☆'.repeat(3 - rec.last)}</p><p class="p" style="text-align:center">こんかいは 3もん ちゅう ${rec.last}もん せいかい${rec.best >= 3 ? '（まんてん とったよ！）' : ''}</p><div class="brow"><button class="btn" id="qzGo" style="flex:1">もういちど ちょうせん</button></div>`
+      : '<p class="p">はたらく・ためる・ふやす・おみせ の クイズ。3もん あるよ。</p><div class="brow"><button class="btn red" id="qzGo" style="flex:1">はじめる</button></div>');
+    return;
+  }
+  const q = z.qs[z.i];
+  el.innerHTML = `<h2>🧠 クイズ <small>${z.i + 1} / ${z.qs.length}</small></h2><p class="qq">${esc(q.q)}</p>
+    <div class="qa">${q.a.map((t, i) => `<button data-qa="${i}"${z.ans != null ? ' disabled' : ''} class="${z.ans != null ? (i === q.c ? 'ok' : i === z.ans ? 'ng' : '') : ''}">${esc(t)}</button>`).join('')}</div>
+    ${z.ans != null ? `<p class="qf">${z.ans === q.c ? '⭕ せいかい！' : '❌ ざんねん…'}</p><p class="p">${esc(q.why)}</p><div class="brow"><button class="btn red" id="qzNext" style="flex:1">${z.i + 1 < z.qs.length ? 'つぎへ' : 'けっかを みる'}</button></div>` : ''}`;
+}
+function quizClick(b) {
+  const k = kidOf(S.kid); if (!k) return; const m = mk(today()), key = k.id + ':' + m;
+  if (b.id === 'qzGo') { S.qz = { key, qs: quizFor(k, m), i: 0, sc: 0, ans: null }; return renderQuiz(k); }
+  const z = S.qz; if (!z || z.key !== key) return;
+  if (b.dataset.qa != null && z.ans == null) { z.ans = Number(b.dataset.qa); if (z.ans === z.qs[z.i].c) z.sc++; return renderQuiz(k); }
+  if (b.id === 'qzNext') {
+    if (z.i + 1 < z.qs.length) { z.i++; z.ans = null; return renderQuiz(k); }
+    O.qz = O.qz || {}; const old = O.qz[key]; O.qz[key] = { last: z.sc, best: Math.max(z.sc, old ? old.best : 0), at: Date.now() }; S.qz = null; save();
+    if (z.sc === 3) party(kAv(k) + ' ' + k.n, '⭐⭐⭐', 'クイズ まんてん！');
+    render();
+  }
+}
+
+// 下のタブ・まなびの画面の操作
+$('#tabs').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) { S.view = b.dataset.v; S.qz = null; render(); scrollTo(0, 0); } });
+$('#due').addEventListener('click', e => { const b = e.target.closest('#goPlan'); if (b) { S.kid = b.dataset.k || S.kid; S.view = 'bank'; render(); scrollTo(0, 0); } });
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b || b.disabled) return;
+  if (b.id === 'goPlan' && b.closest('#v-main')) { S.view = 'bank'; render(); scrollTo(0, 0); return; }
+  if (b.closest('#v-bank') && b.dataset.pj) return planBump(b.dataset.pj, Number(b.dataset.d));
+  if (b.closest('#v-shop')) {
+    if (b.dataset.st) { S.shT = b.dataset.st; S.shN = ''; const el = $('#shN'); if (el) el.blur(); return renderShop(); }
+    if (b.dataset.sc) { S.shN = b.dataset.sc; const el = $('#shN'); if (el) { el.value = S.shN; el.blur(); } return; }
+    if (b.dataset.sa) { const v = Number(b.dataset.sa); S.shA = v ? Math.min(99999, (S.shA || 0) + v) : 0; $('#shA').textContent = yen(S.shA); return; }
+    if (b.id === 'shGo') return shopAdd();
+  }
+  if (b.closest('#qz')) return quizClick(b);
+});
+document.addEventListener('input', e => { if (e.target.id === 'shN') S.shN = e.target.value; });
+
 // ---------- うれしい演出（動きを減らす設定のときは控えめ） ----------
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 function burst(cid, label, em) {
@@ -170,9 +442,9 @@ function burst(cid, label, em) {
   const big = $('#bigAmt'); if (big) { big.classList.remove('bump'); void big.offsetWidth; big.classList.add('bump'); }
   const nb = document.querySelector(`[data-kc="${CSS.escape(cid)}"]`); if (nb) { nb.classList.add('pop'); }
 }
-function party(who, amt) {
+function party(who, amt, sub) {
   const el = document.createElement('div'); el.className = 'party'; el.setAttribute('role', 'status');
-  el.innerHTML = `<div class="pbox"><div class="pe">🎉</div><b>${esc(who)}</b><div class="pa num">${esc(amt)}</div><div class="pt">おこづかい、どうぞ！</div></div>`;
+  el.innerHTML = `<div class="pbox"><div class="pe">🎉</div><b>${esc(who)}</b><div class="pa num">${esc(amt)}</div><div class="pt">${esc(sub || 'おこづかい、どうぞ！')}</div></div>`;
   if (!calm()) for (let i = 0; i < 24; i++) { const c = document.createElement('i'); c.className = 'cf'; c.textContent = ['🎊', '⭐', '🪙', '💖', '✨', '🎈'][i % 6]; c.style.left = Math.random() * 100 + '%'; c.style.animationDelay = Math.random() * 400 + 'ms'; c.style.animationDuration = 1400 + Math.random() * 900 + 'ms'; el.appendChild(c); }
   el.addEventListener('click', () => el.remove()); document.body.appendChild(el); setTimeout(() => el.remove(), 2600);
 }
@@ -226,7 +498,7 @@ const parseCode = (code, pre) => { const m = String(code).replace(/\s/g, '').mat
 
 // ---------- タブレット・iPhoneで共有（このアプリの端末どうし） ----------
 const SY = { ticking: false, last: 0, err: '', timer: null, paid: [] };
-const SY_ARR = { k: 'kids', c: 'chores', d: 'done', p: 'pay' };
+const SY_ARR = { k: 'kids', c: 'chores', d: 'done', p: 'pay', b: 'bank', s: 'shop', l: 'plan' };
 const syS = () => O && O._sync;
 const syLive = () => { const s = syS(); return !!(s && s.st === 'ok' && !s.init); };
 function syUnits() {
@@ -234,8 +506,8 @@ function syUnits() {
   for (const [p, n] of Object.entries(SY_ARR)) for (const x of O[n]) u[p + ':' + x.id] = x;
   return u;
 }
-// この端末から送るのは、お手伝いの記録（d:）だけ
-const syMine = k => k.startsWith('d:');
+// この端末から送るのは、お手伝いの記録（d:）・おみせの記録（s:）・おこづかいの分け方（l:）だけ
+const syMine = k => /^(d|s|l):/.test(k);
 function syPut(k, v) {
   const i = k.indexOf(':'), p = i < 0 ? k : k.slice(0, i), id = i < 0 ? '' : k.slice(i + 1);
   if (SY_ARR[p]) { if (!v || typeof v !== 'object') return; const a = O[SY_ARR[p]], j = a.findIndex(x => x.id === id);
@@ -361,7 +633,7 @@ $('#syncBox').addEventListener('click', async e => {
 
 // ---------- 起動 ----------
 let lastDay = today();
-function tick() { syTick(); }
+function tick() { syTick(); idxFetch('index.json', 'okz:idx', render); }
 setInterval(tick, 10e3);
 setInterval(() => { if (O && today() !== lastDay) { lastDay = today(); S.km = mk(lastDay); S.kdate = ''; render(); } }, 60e3);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && O) { render(); syTick(true); } });
@@ -374,5 +646,6 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 }
 {
   let d = null; try { d = JSON.parse(LS.get('okz:data') || 'null'); } catch (_) {}
-  O = normalize(d); render(); tick();
+  O = normalize(d); idxLoad('okz:idx'); render(); tick();
+  idxFetch('index.json', 'okz:idx', render);
 }

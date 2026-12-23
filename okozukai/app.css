@@ -204,3 +204,84 @@ h2{flex-wrap:wrap}
 .kgrid .kadd{grid-column:1/-1;min-height:52px!important;font-size:15px}
 .hero .p{text-align:center;margin-top:8px}
 @media (max-width:360px){.topin{gap:4px}.brand img{width:32px;height:32px}.mnav{gap:2px}.mnav .ib{width:38px;height:38px}.mnav h1{font-size:16px;min-width:6.2em}.ib{width:40px;height:40px}}
+
+/* ===== まなび（2.1.0）：下のタブ・ちょきん・おみせ・バッジ・クイズ ===== */
+body.hastabs{padding-bottom:calc(110px + env(safe-area-inset-bottom,0px))}
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:6;display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:8px 10px calc(8px + env(safe-area-inset-bottom,0px));background:color-mix(in srgb,var(--card) 92%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:0 -4px 18px rgb(31 42 68/.08)}
+.tabs button{border:0;background:none;border-radius:16px;min-height:62px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-weight:800;font-size:14px;color:var(--mute)}
+.tabs button span{font-size:28px;line-height:1.1;transition:transform .15s}
+.tabs button[aria-current=page]{background:color-mix(in srgb,#ff5c8a 14%,var(--card));color:var(--ink)}
+.tabs button[aria-current=page] span{transform:scale(1.15)}
+@media (min-width:900px){.tabs{max-width:720px;margin:0 auto;bottom:12px;border-radius:24px;left:12px;right:12px}}
+body.hastabs #toast{bottom:calc(96px + env(safe-area-inset-bottom,0px))}
+#due{flex-direction:row-reverse}
+#due .btn{flex:none}
+/* びん */
+.jar .bank{margin:4px 0 8px}
+.jem,.tree{font-size:clamp(46px,9vw,64px);line-height:1}
+.tree{filter:drop-shadow(0 4px 6px rgb(34 181 115/.25))}
+.goal{background:var(--pn);border-radius:18px;padding:12px 14px;margin:6px 0}
+.gl{display:flex;align-items:center;gap:8px;font-size:16px}
+.gl b{flex:1}
+.gem{font-size:30px;line-height:1}
+.bar{height:16px;border-radius:8px;background:color-mix(in srgb,var(--kc) 15%,var(--card));overflow:hidden;margin:8px 0 2px}
+.bar i{display:block;height:100%;border-radius:8px;background:linear-gradient(90deg,#ffb703,var(--kc));transition:width .6s}
+.goal .p{margin:6px 0 0}
+.chart{width:100%;height:auto;margin:6px 0 0;display:block}
+.chart .ci{fill:none;stroke:#22b573;stroke-width:4;stroke-linejoin:round;stroke-linecap:round}
+.chart .cp{fill:none;stroke:var(--mute);stroke-width:2;stroke-dasharray:5 5}
+.chart .cd{fill:#22b573}
+.chart text{font-size:12px;fill:var(--mute)}
+.leg{display:flex;gap:14px;font-size:13px;color:var(--mute);margin:2px 0 6px}
+.leg .lci{color:#22b573;font-weight:700}
+.rets{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.rc{font-size:13px;font-weight:700;padding:4px 9px;border-radius:999px;white-space:nowrap}
+.rc.up{background:#22b57322;color:var(--ok)}
+.rc.dn{background:#ff3d6e1f;color:#e0335f}
+@media (prefers-color-scheme:dark){.rc.dn{color:#ff7d9c}}
+.jars3{display:grid;gap:8px;margin:8px 0}
+.j3{display:grid;grid-template-columns:52px minmax(0,1fr) auto auto;align-items:center;gap:8px;background:var(--pn);border-radius:18px;padding:8px 10px}
+.j3 .jem{font-size:36px;text-align:center}
+.j3 b{font-size:17px}
+.j3 .jv{font-size:22px;font-weight:900;color:var(--kc);text-align:right;min-width:4.5em}
+.j3 small{color:var(--mute);font-size:13px;white-space:nowrap}
+.stp{display:flex;gap:6px}
+.sb{width:48px;height:48px;border:0;border-radius:14px;background:var(--card);box-shadow:0 3px 0 rgb(31 42 68/.1);font-size:26px;font-weight:900;color:var(--ink);line-height:1}
+.sb:active{transform:translateY(2px);box-shadow:none}
+.sb:disabled{opacity:.35}
+.jars3.mini{grid-template-columns:repeat(3,minmax(0,1fr))}
+.jars3.mini .j3{grid-template-columns:1fr;text-align:center;justify-items:center;gap:2px;padding:12px 6px}
+.jars3.mini small{white-space:normal}
+/* おみせ */
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.seg button{min-height:58px;border:3px solid transparent;border-radius:18px;background:var(--pn);font-weight:800;font-size:16px;color:var(--ink)}
+.seg button[aria-pressed=true]{border-color:var(--kc);background:var(--card);box-shadow:var(--sh)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.chips button{min-height:42px;padding:0 14px;border:0;border-radius:999px;background:var(--pn);font-weight:700;font-size:15px;color:var(--ink)}
+.chips button:active{transform:scale(.95)}
+.amt{font-size:40px;font-weight:900;color:var(--kc);text-align:center;background:var(--pn);border-radius:18px;padding:6px 0}
+/* バッジ */
+.bgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px}
+.bd{background:var(--pn);border-radius:18px;padding:12px 8px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:2px;opacity:.55}
+.bd.on{opacity:1;background:linear-gradient(180deg,#fff6d6,var(--card));box-shadow:var(--sh)}
+@media (prefers-color-scheme:dark){.bd.on{background:linear-gradient(180deg,#3a3220,var(--card))}}
+.be{font-size:40px;line-height:1.2}
+.bd b{font-size:14px}
+.bd small{font-size:12px;color:var(--mute)}
+@media (max-width:400px){.bgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* クイズ */
+.qq{font-size:20px;font-weight:800;margin:8px 0 12px;line-height:1.5}
+.qa{display:grid;gap:10px}
+.qa button{min-height:58px;border:3px solid transparent;border-radius:18px;background:var(--pn);font-size:18px;font-weight:800;color:var(--ink);padding:8px 12px}
+.qa button.ok{border-color:#22b573;background:#22b57322}
+.qa button.ng{border-color:#ff3d6e;background:#ff3d6e1a}
+.qa button:disabled{opacity:1}
+.qf{font-size:22px;font-weight:900;margin:12px 0 0;text-align:center}
+.qres{font-size:40px;text-align:center;margin:4px 0;letter-spacing:4px}
+@media (max-width:360px){.tabs button{font-size:12px;min-height:56px}.tabs button span{font-size:24px}.j3{grid-template-columns:40px minmax(0,1fr) auto;row-gap:4px}.j3 .jem{font-size:30px}.j3 .stp,.j3>small{grid-column:2/-1;justify-self:end}.sb{width:44px;height:44px}.qq{font-size:18px}.qa button{font-size:16px}}
+@media (max-width:520px){.j3{grid-template-columns:44px minmax(0,1fr) auto;row-gap:4px}.j3 .jem{font-size:32px}.j3 .jv{min-width:0}.j3 .stp,.j3>small{grid-column:2/-1;justify-self:end}.jars3.mini .j3{grid-template-columns:1fr}}
+.tabs button{white-space:nowrap;text-wrap:nowrap}
+/* ひらがなの「わかち書き」は、言葉の途中で改行しない（入りきらないときだけ折り返す） */
+body{word-break:keep-all;overflow-wrap:anywhere}
+@media (max-width:520px){#due{flex-direction:column;align-items:stretch}#due .btn{order:2;height:44px}}
+@media (max-width:400px){.bd{padding:10px 4px}.bd b{font-size:13px}.bd small{font-size:11px}.be{font-size:34px}}

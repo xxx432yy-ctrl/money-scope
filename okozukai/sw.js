@@ -1,5 +1,5 @@
 // おこづかい：オフラインで起動するためのキャッシュ。記録データはここを通らない。
-const CACHE = 'okozukai-v2.0.0';
+const CACHE = 'okozukai-v2.1.0';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'app.css', 'app.js', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))));
@@ -10,5 +10,6 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin) return;
+  if (u.pathname.endsWith('/index.json')) return; // 株価データは毎回ネットから
   e.respondWith(caches.match(e.request, { ignoreSearch: true }).then(r => r || fetch(e.request)));
 });

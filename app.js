@@ -1,7 +1,7 @@
 /* Money Scope — 端末内だけで動く家計簿。記録は localStorage（任意で AES-GCM 暗号化）にのみ保存し、外部へは送信しない。 */
 'use strict';
 {
-const VER = '1.16.0';
+const VER = '1.17.0';
 
 // ---------- 小さな道具 ----------
 const $ = s => document.querySelector(s);
@@ -59,7 +59,7 @@ const K_EMAP = [[/皿|食器|茶碗/, '🍽️'], [/洗濯|服|たたむ|干す/
 const hEm = h => h.em || (K_EMAP.find(([re]) => re.test(h.n)) || [, '⭐'])[1];
 function blank() {
   return { v: 2, set: { exp: DEFEXP(), inc: ['給与', '賞与', '副収入', 'その他'], sd: 1, carry: true, lockMin: 1, income: 0, save: 0, hh: 0, lines: 1 },
-    items: [], fixed: [], fixedDone: {}, presets: [], rules: [], memo: {}, wish: [], seen: [], csvMaps: {}, tips: {}, pcat: {}, lastbk: null, kids: [], chores: [], kdone: [], kpay: [] };
+    items: [], fixed: [], fixedDone: {}, presets: [], rules: [], memo: {}, wish: [], seen: [], csvMaps: {}, tips: {}, pcat: {}, lastbk: null, kids: [], chores: [], kdone: [], kpay: [], kbank: [], kshop: [], kplan: [] };
 }
 function normalize(d) {
   const b = blank();
@@ -73,7 +73,7 @@ function normalize(d) {
   if (!Array.isArray(o.set.incomes)) o.set.incomes = o.set.income > 0 ? [{ id: 'inc1', n: '', amt: o.set.income, day: o.set.sd }] : [];
   o.set.incomes = o.set.incomes.filter(x => x && typeof x === 'object').slice(0, 4).map((x, i) => ({ id: String(x.id || 'inc' + (i + 1)), n: String(x.n || '').slice(0, 10), amt: Math.max(0, Number(x.amt) || 0), day: Math.min(31, Math.max(1, Number(x.day) || 1)) }));
   if (o.set.incomes.length) o.set.income = o.set.incomes.reduce((t, x) => t + x.amt, 0);
-  for (const k of ['items', 'fixed', 'presets', 'rules', 'wish', 'seen', 'kids', 'chores', 'kdone', 'kpay']) if (!Array.isArray(o[k])) o[k] = [];
+  for (const k of ['items', 'fixed', 'presets', 'rules', 'wish', 'seen', 'kids', 'chores', 'kdone', 'kpay', 'kbank', 'kshop', 'kplan']) if (!Array.isArray(o[k])) o[k] = [];
   for (const k of ['fixedDone', 'memo', 'csvMaps', 'tips', 'pcat']) if (!o[k] || typeof o[k] !== 'object' || Array.isArray(o[k])) o[k] = {};
   o.kids = o.kids.filter(k => k && typeof k === 'object').map((k, i) => K_AV.includes(k.av) && Number.isInteger(k.col) ? k : { ...k, av: K_AV.includes(k.av) ? k.av : K_AV[i % K_AV.length], col: Number.isInteger(k.col) ? k.col % K_COL.length : i % K_COL.length });
   if (o._sync && (typeof o._sync !== 'object' || !o._sync.room)) delete o._sync;
@@ -1459,9 +1459,9 @@ window.addEventListener('pagehide', () => { if (D) flush(); });
 const SYNC_URL = 'https://money-scope-sync.xxx-432-yy.workers.dev';
 const SYNC_ON = !/REPLACE_ME/.test(SYNC_URL);
 const SY = { key: null, keyFor: '', ticking: false, last: 0, err: '', members: [], invite: null, joinOpen: false, timer: null };
-const SY_ARR = { i: 'items', f: 'fixed', p: 'presets', w: 'wish', kc: 'kids', kh: 'chores', kd: 'kdone', kp: 'kpay' };
+const SY_ARR = { i: 'items', f: 'fixed', p: 'presets', w: 'wish', kc: 'kids', kh: 'chores', kd: 'kdone', kp: 'kpay', kb: 'kbank', kq: 'kshop', kl: 'kplan' };
 // おこづかいの記録は消さずに del を付ける。古い版の端末が送ってくる「消した」は無視する（古い版はこの記録を知らないため）
-const SY_KEEP = new Set(['kc', 'kh', 'kd', 'kp']);
+const SY_KEEP = new Set(['kc', 'kh', 'kd', 'kp', 'kb', 'kq', 'kl']);
 // kroom：こども用タブレットとつなぐ鍵（家族の Money Scope で共有する）
 const SY_OBJ = ['rules', 'memo', 'tips', 'pcat', 'csvMaps', 'seen', 'onboarded', 'started', 'kroom'];
 const u64 = u => b64(u).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -1731,11 +1731,11 @@ function renderKid() {
   const hero = $('#kHero');
   if (!ks.length) {
     hero.innerHTML = '<h2>お手伝いでおこづかい</h2><p class="p">お手伝いをしたらタップして記録 → 月末に合計を支払うと、家計簿に支出として記録されます。</p><p class="p">まず、こどもの名前を登録してください。</p><button class="btn red" id="kStart">こどもを登録する</button>';
-    $('#kSetG').open = true; renderKidSet(); renderKidLink(); return;
+    $('#kSetG').open = true; renderKidSet(); renderKidLink(); for (const id of ['kJarW', 'kShopW']) $('#' + id).hidden = true; return;
   }
   const k = kidOf(S.kid), c = kCalc(k, m), cm = mk(T), ended = m < cm, isLast = m === cm && dnum(mEnd(m)) - dnum(T) <= 2;
   const st = c.due === 0 ? '' : c.rest <= 0 ? '<span class="pill good">支払い済み</span>' : c.paid ? `<span class="pill bad">追加分 ${yen(c.rest)} が未払い</span>` : ended ? '<span class="pill bad">未払い</span>' : '';
-  const payBtn = c.rest > 0 && m <= cm ? `<button class="btn red" id="kPay" style="flex:1">${yen(c.rest)} を${c.paid ? '追加で' : ''}支払う</button>` : '';
+  const payBtn = c.rest > 0 && m <= cm ? (S.kps ? kPaySplit(k, m, c) : `<button class="btn red" id="kPay" style="flex:1">${yen(c.rest)} を${c.paid ? '追加で' : ''}支払う</button>`) : '';
   const pays = kPays(k.id, m).map(p => `<span>${md(p.date)} に ${yen(p.amt)} 支払い</span>`).join('');
   hero.innerHTML = `<div class="h2r"><span class="lab">${esc(k.n)} · ${Number(m.slice(5))}月のおこづかい</span>${st}</div>
     <div class="big num">${yen(c.due)}</div>
@@ -1752,7 +1752,8 @@ function renderKid() {
   const g = {}; for (const x of [...c.done].sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts)) (g[x.date] = g[x.date] || []).push(x);
   $('#kLog').innerHTML = Object.keys(g).map(d => `<div class="day"><span>${dlabel(d)}</span><span class="num">${yen(g[d].reduce((s, x) => s + x.amt, 0))}</span></div>`
     + g[d].map(x => `<div class="fr"><span>${esc(x.n)}</span><span class="num">${yen(x.amt)}</span><button class="x" data-kx="${esc(x.id)}" aria-label="${esc(x.n)}の記録を取り消す">×</button></div>`).join('')).join('') || '<p class="empty">お手伝いをしたら上のボタンをタップ</p>';
-  renderKidSet(); renderKidLink();
+  renderKidSet(); renderKidLink(); renderKidJar(); renderKidShop();
+  idxFetch('okozukai/index.json', 'ms:idx', () => { if (S.view === 'kid') renderKid(); });
 }
 function renderKidSet() {
   const pk = S.kpick || '';
@@ -1776,7 +1777,6 @@ $('#v-kid').addEventListener('click', e => {
     return;
   }
   if (b.dataset.kx) { const x = D.kdone.find(y => y.id === b.dataset.kx); if (!x) return; x.del = 1; kSave(); toast('取り消しました', () => { delete x.del; kSave(); }); return; }
-  if (b.id === 'kPay') kPay();
   if (b.dataset.kpk || b.dataset.hpk) { const v = b.dataset.kpk ? 'k:' + b.dataset.kpk : 'h:' + b.dataset.hpk; S.kpick = S.kpick === v ? '' : v; renderKidSet(); return; }
   if (b.dataset.kav) { const k = kidOf(b.dataset.kav); if (k) { k.av = b.dataset.v; kSave(); } return; }
   if (b.dataset.kcol) { const k = kidOf(b.dataset.kcol); if (k) { k.col = Number(b.dataset.v); kSave(); } return; }
@@ -1804,16 +1804,136 @@ $('#v-kid').addEventListener('change', e => {
   else return;
   kSave();
 });
-function kPay() {
+function kPay(sv = 0, iv = 0) {
   const k = kidOf(S.kid), m = S.km, c = k && kCalc(k, m); if (!c || c.rest <= 0) return;
   startReal();
   if (!D.set.exp.some(x => x.n === KCAT)) { const i = D.set.exp.findIndex(x => x.n === 'その他'); D.set.exp.splice(i < 0 ? D.set.exp.length : i, 0, { n: KCAT, b: 0 }); }
   const T = today();
   const it = { id: newId(), t: 'e', amt: c.rest, cat: KCAT, date: T, pay: '現金', memo: KCAT + ' ' + k.n + '（' + Number(m.slice(5)) + '月分）', ts: Date.now(), src: 'kid' };
   const p = { id: newId(), kid: k.id, m, amt: c.rest, date: T, iid: it.id, ts: Date.now() };
-  D.items.push(it); D.kpay.push(p); kSave();
-  toast(k.n + ' に ' + yen(c.rest) + ' 支払い、家計簿に記録しました', () => { removeIds([it.id]); p.del = 1; kSave(); });
+  const bk = [['s', sv], ['i', iv]].filter(([, v]) => v > 0).map(([jar, v]) => ({ id: newId(), kid: k.id, jar, amt: v, date: T, ts: Date.now(), pid: p.id, memo: Number(m.slice(5)) + '月のおこづかいから' }));
+  D.items.push(it); D.kpay.push(p); D.kbank.push(...bk); kSave();
+  toast(k.n + ' に ' + yen(c.rest) + ' 支払い、家計簿に記録しました' + (bk.length ? '（びんにも記録）' : ''), () => { removeIds([it.id]); p.del = 1; for (const x of bk) x.del = 1; kSave(); });
 }
+
+// ---------- 3つのびん（つかう・ためる・ふやす）とおみせ：計算（Money Scope とこども用アプリで同じ） ----------
+// 記録：bank {id, kid, jar:'s'(ためる)|'i'(ふやす), amt(入れたら+・出したら−), date, ts, memo, pid(支払いと一緒に入れた分)}
+// ・ためる：月末にあるお金に、保護者が決めた利息（1か月あたり％、kid.rh=[{m, r}]）がつく
+// ・ふやす：その月のはじめにあったお金が、S&P500（アメリカの大きな会社の株）の月の変化と同じだけ増えたり減ったりする
+// ・利息・増減は記録として保存せず、記録と株価データから毎回計算する（どの端末でも同じ結果になる）
+const rateFor = (k, m) => { let r = 0; for (const e of [...(Array.isArray(k.rh) ? k.rh : [])].sort((a, b) => String(a.m).localeCompare(String(b.m)))) if (e.m <= m) r = Math.max(0, Number(e.r) || 0); return r; };
+function jarCalc(k, bank, idx, payOk) {
+  const es = bank.filter(x => !x.del && x.kid === k.id && (!x.pid || payOk(x.pid)) && /^\d{4}-\d{2}-\d{2}$/.test(x.date)).sort((a, b) => a.date.localeCompare(b.date) || (a.ts || 0) - (b.ts || 0));
+  const cm = mk(today()), out = { s: 0, i: 0, put: 0, int: 0, gain: 0, hist: [], es };
+  if (!es.length) return out;
+  const by = {}; for (const x of es) (by[mk(x.date)] = by[mk(x.date)] || []).push(x);
+  let s = 0, i = 0, put = 0;
+  for (let m = mk(es[0].date); m <= cm; m = shiftM(m, 1)) {
+    const a = idx && idx[m], b = idx && idx[shiftM(m, -1)], ret = a && b ? a / b - 1 : null;
+    const gain = ret != null && i > 0 ? Math.round(i * ret) : 0; i += gain;
+    let inS = 0, inI = 0;
+    for (const x of by[m] || []) { const v = Number(x.amt) || 0; if (x.jar === 'i') { i += v; put += v; inI += v; } else { s += v; inS += v; } }
+    const intr = m < cm && s > 0 ? Math.floor(s * rateFor(k, m) / 100) : 0; s += intr;
+    out.hist.push({ m, s, i, int: intr, gain, ret, inS, inI });
+    out.int += intr; out.gain += gain;
+  }
+  out.s = s; out.i = i; out.put = put; return out;
+}
+// おみせ：shop {id, kid, t:'sale'|'cost', n, amt, date, ts, ok(保護者が確かめた)}
+function shopCalc(kid, shop, m) {
+  const es = shop.filter(x => !x.del && x.kid === kid && (!m || mk(x.date) === m)), ok = es.filter(x => x.ok);
+  const sale = ok.filter(x => x.t === 'sale').reduce((a, x) => a + (Number(x.amt) || 0), 0), cost = ok.filter(x => x.t === 'cost').reduce((a, x) => a + (Number(x.amt) || 0), 0);
+  return { es, sale, cost, prof: sale - cost, wait: es.filter(x => !x.ok).length };
+}
+// 株価データ（同じサイトの okozukai/index.json。毎月 GitHub Actions で更新）
+const IDX = { m: null, label: 'アメリカの大きな会社の株（S&P500）', t: 0 };
+function idxLoad(key) { try { const d = JSON.parse(localStorage.getItem(key) || 'null'); if (d && d.m) { IDX.m = d.m; IDX.label = d.label || IDX.label; } } catch (_) {} }
+async function idxFetch(url, key, after) {
+  if (Date.now() - IDX.t < 6 * 3600e3) return; IDX.t = Date.now();
+  try {
+    const r = await fetch(url + '?d=' + today(), { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' }); if (!r.ok) return;
+    const d = await r.json(); if (!d || typeof d.m !== 'object') return;
+    const m = {}; for (const [k, v] of Object.entries(d.m)) if (/^\d{4}-\d{2}$/.test(k) && Number(v) > 0) m[k] = Number(v);
+    const ch = JSON.stringify(m) !== JSON.stringify(IDX.m || {}); IDX.m = m; IDX.label = typeof d.label === 'string' ? d.label.slice(0, 40) : IDX.label;
+    try { localStorage.setItem(key, JSON.stringify({ m, label: IDX.label })); } catch (_) {}
+    if (ch && after) after();
+  } catch (_) {}
+}
+
+// ---------- まなび：3つのびん（ためる・ふやす）とおみせ（保護者の操作） ----------
+// お金は全部現金で渡し、「ためる」「ふやす」に入れた分をここに記録する（記録だけ）。利息と株価の増減はアプリが毎月計算する。
+const msPayOk = pid => { const ids = new Set(D.items.map(i => i.id)); return D.kpay.some(p => p.id === pid && !p.del && ids.has(p.iid)); };
+const GOAL_EM = ['🎁', '🎮', '🧸', '📚', '⚽', '🚲', '🎨', '🎧', '👟', '🎒', '🍰', '🐶'];
+const RATES = [0, 1, 2, 3, 5, 10];
+function renderKidJar() {
+  const el = $('#kJarW'), k = kidOf(S.kid); el.hidden = !k; if (!k) return;
+  if (el.contains(document.activeElement) && document.activeElement.matches('input,select')) return;
+  const J = jarCalc(k, D.kbank, IDX.m, msPayOk), cm = mk(today()), r = rateFor(k, cm), g = k.goal || {};
+  const es = [...J.es].sort((a, b) => b.date.localeCompare(a.date) || (b.ts || 0) - (a.ts || 0)).slice(0, 8);
+  const keep = { amt: $('#jAmt') ? $('#jAmt').value : '', memo: $('#jMemo') ? $('#jMemo').value : '', jar: $('#jJar') ? $('#jJar').value : 's', dir: $('#jDir') ? $('#jDir').value : '1', open: $('#jSetG') ? $('#jSetG').open : false };
+  el.innerHTML = `<h2>${k.av} ${esc(k.n)}のびん（ためる・ふやす）</h2>
+    <div class="eq"><span>🐷 ためる（利息 ${r ? '月' + r + '%' : 'なし'}）</span><span class="num">${yen(J.s)}</span><span>🌳 ふやす（入れた額 ${yen(J.put)}）</span><span class="num ${J.i > J.put ? 'good' : J.i < J.put ? 'exp' : ''}">${yen(J.i)}</span>${g.amt ? `<span>🎯 目標：${esc(g.em || '🎁')} ${esc(g.n || '')}</span><span class="num">${yen(g.amt)}</span>` : ''}</div>
+    <p class="p">つかう分は現金で渡し、ためる・ふやすに入れた分をここに記録します（お金はおうちで保管）。利息と、ふやすびんの増減（S&P500の月の変化）は、アプリが毎月計算します。</p>
+    <span class="flab">びんに入れる・出す</span>
+    <div class="jrow"><select class="inp" id="jJar" aria-label="びん"><option value="s">🐷 ためる</option><option value="i">🌳 ふやす</option></select><select class="inp" id="jDir" aria-label="入れる・出す"><option value="1">入れた</option><option value="-1">出した</option></select><input class="inp r" id="jAmt" inputmode="numeric" placeholder="金額" aria-label="金額"><button class="btn sm red" id="jAdd">記録</button></div>
+    <input class="inp" id="jMemo" maxlength="20" placeholder="メモ（例：お年玉）" aria-label="メモ" style="margin-top:8px">
+    ${es.length ? '<div class="jlist">' + es.map(x => `<div class="fr"><span>${x.jar === 'i' ? '🌳' : '🐷'} ${esc(x.memo || (x.amt > 0 ? '入れた' : '出した'))}<small>${md(x.date)}${x.pid ? ' · 支払いと一緒に記録' : ''}</small></span><span class="num">${x.amt > 0 ? '+' : ''}${yen(x.amt)}</span>${x.pid ? '<span></span>' : `<button class="x" data-jx="${esc(x.id)}" aria-label="この記録を消す">×</button>`}</div>`).join('') + '</div>' : ''}
+    <details class="jset" id="jSetG"${keep.open ? ' open' : ''}><summary>目標と利息の設定</summary>
+      <label class="flab" for="jGn">目標（ほしいもの）</label>
+      <div class="jrow2"><button class="avb em" id="jGe" aria-expanded="${S.kpick === 'g'}" aria-label="目標の絵を選ぶ">${g.em || '🎁'}</button><input class="inp" id="jGn" maxlength="12" value="${esc(g.n || '')}" placeholder="例：ゲーム"><input class="inp r" id="jGa" inputmode="numeric" value="${g.amt ? Number(g.amt).toLocaleString('ja-JP') : ''}" placeholder="金額"></div>
+      ${S.kpick === 'g' ? `<div class="pick">${GOAL_EM.map(a => `<button data-gem="${a}" aria-pressed="${a === (g.em || '🎁')}">${a}</button>`).join('')}</div>` : ''}
+      <label class="flab" for="jRate">ためるびんの利息（1か月あたり）</label>
+      <select class="inp" id="jRate">${RATES.map(v => `<option value="${v}"${v === r ? ' selected' : ''}>${v ? '月 ' + v + '%' : 'なし'}</option>`).join('')}</select>
+      <p class="p">本物の銀行（年0.数%）よりずっと高くして、増えるのを実感させるのがおすすめです（例：月5%）。変更は今月の利息から反映されます。</p>
+    </details>`;
+  $('#jJar').value = keep.jar; $('#jDir').value = keep.dir; $('#jAmt').value = keep.amt; $('#jMemo').value = keep.memo;
+}
+function renderKidShop() {
+  const el = $('#kShopW'), k = kidOf(S.kid); el.hidden = !k; if (!k) return;
+  const m = S.km, C = shopCalc(k.id, D.kshop, m), es = [...C.es].sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts);
+  el.innerHTML = `<h2>おみせ（${Number(m.slice(5))}月）${C.wait ? `<small class="exp">確認待ち ${C.wait}</small>` : ''}</h2>
+    ${es.length ? `<div class="eq"><span>売上</span><span class="num">${yen(C.sale)}</span><span>材料費</span><span class="num">${C.cost ? '−' : ''}${yen(C.cost)}</span><span class="tot">もうけ</span><span class="num tot">${yen(C.prof)}</span></div>
+      <div class="jlist">${es.map(x => `<div class="fr"><span>${x.t === 'sale' ? '💰 売上' : '🧺 材料費'}：${esc(x.n)}<small>${md(x.date)}${x.ok ? ' · 確認済み' : ''}</small></span><span class="num">${x.t === 'sale' ? '+' : '−'}${yen(x.amt)}</span><span class="nw">${x.ok ? '' : `<button class="btn sm red" data-qok="${esc(x.id)}">確認</button>`}<button class="x" data-qx="${esc(x.id)}" aria-label="この記録を消す">×</button></span></div>`).join('')}</div>`
+      : '<p class="p">こどもがタブレットの「おみせ」で、売れたもの（売上）と買った材料（材料費）を記録します。ここで「確認」すると、こどもの画面の「もうけ」の計算に入ります。</p>'}`;
+}
+function kPaySplit(k, m, c) {
+  const pl = live(D.kplan).find(x => x.id === k.id + ':' + m), ps = pl ? Math.min(pl.s || 0, c.rest) : 0, pi = pl ? Math.min(pl.i || 0, c.rest - ps) : 0;
+  return `<div class="ksplit"><b>${yen(c.rest)} の分け方</b>${pl ? '<small>こどもが決めた分け方です</small>' : '<small>こどもと相談して決めます</small>'}
+    <div class="jrow3"><label>🐷 ためる<input class="inp r num" id="kpS" inputmode="numeric" value="${ps ? ps.toLocaleString('ja-JP') : ''}" placeholder="0"></label><label>🌳 ふやす<input class="inp r num" id="kpI" inputmode="numeric" value="${pi ? pi.toLocaleString('ja-JP') : ''}" placeholder="0"></label></div>
+    <p class="p" id="kpU" data-rest="${c.rest}">🍭 つかう（現金で渡す）：${yen(c.rest - ps - pi)}</p>
+    <div class="brow" style="margin-bottom:0"><button class="btn red" id="kPayGo" style="flex:1">支払う</button><button class="btn" id="kPayX">やめる</button></div>
+    <p class="p">家計簿には ${yen(c.rest)} 全額が「おこづかい」の支出として記録されます。</p></div>`;
+}
+$('#v-kid').addEventListener('input', e => {
+  const t = e.target;
+  if (t.id === 'kpS' || t.id === 'kpI' || t.id === 'jAmt' || t.id === 'jGa') { const v = digits(t.value); t.value = v ? v.toLocaleString('ja-JP') : ''; }
+  if (t.id === 'kpS' || t.id === 'kpI') { const u = $('#kpU'), rest = Number(u.dataset.rest), left = rest - digits($('#kpS').value) - digits($('#kpI').value); u.textContent = '🍭 つかう（現金で渡す）：' + yen(left); u.classList.toggle('exp', left < 0); }
+});
+// 入力中に作り直さないよう、目標・利息の変更は保存だけ（表示は次に開いたときに更新）
+$('#v-kid').addEventListener('change', e => {
+  const t = e.target, k = kidOf(S.kid); if (!k) return;
+  if (t.id === 'jGn' || t.id === 'jGa') { const n = $('#jGn').value.trim().slice(0, 12), amt = digits($('#jGa').value); k.goal = amt || n ? { n, amt, em: (k.goal && k.goal.em) || '🎁' } : null; save(); ksLater(); }
+  if (t.id === 'jRate') { const cm = mk(today()), r = Number(t.value) || 0; k.rh = (Array.isArray(k.rh) ? k.rh : []).filter(x => x.m !== cm).concat({ m: cm, r }); save(); ksLater(); toast(r ? '利息を月 ' + r + '% にしました' : '利息をなしにしました'); }
+});
+$('#v-kid').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return; const k = kidOf(S.kid); if (!k) return;
+  if (b.id === 'kPay') { S.kps = true; renderKid(); setTimeout(() => { const el = $('#kpS'); if (el) el.scrollIntoView({ block: 'center' }); }, 50); return; }
+  if (b.id === 'kPayX') { S.kps = false; renderKid(); return; }
+  if (b.id === 'kPayGo') { const s = digits($('#kpS').value), i = digits($('#kpI').value), c = kCalc(k, S.km); if (s + i > c.rest) return toast('ためる・ふやすの合計が、支払う金額より多いです'); S.kps = false; kPay(s, i); return; }
+  if (b.id === 'jAdd') {
+    const amt = digits($('#jAmt').value), jar = $('#jJar').value === 'i' ? 'i' : 's', dir = $('#jDir').value === '-1' ? -1 : 1; if (!amt) { $('#jAmt').focus(); return toast('金額を入れてください'); }
+    const J = jarCalc(k, D.kbank, IDX.m, msPayOk), bal = jar === 'i' ? J.i : J.s;
+    if (dir < 0 && amt > bal) return toast('びんにあるお金（' + yen(bal) + '）より多くは出せません');
+    const x = { id: newId(), kid: k.id, jar, amt: dir * amt, date: today(), ts: Date.now(), memo: $('#jMemo').value.trim().slice(0, 20) };
+    D.kbank.push(x); $('#jAmt').value = ''; $('#jMemo').value = ''; kSave();
+    toast((jar === 'i' ? 'ふやす' : 'ためる') + 'びんに ' + yen(amt) + (dir > 0 ? ' 入れました' : ' 出しました'), () => { x.del = 1; kSave(); }); return;
+  }
+  if (b.dataset.jx) { const x = D.kbank.find(y => y.id === b.dataset.jx); if (!x || !confirm('この記録を消しますか？')) return; x.del = 1; kSave(); toast('消しました', () => { delete x.del; kSave(); }); return; }
+  if (b.id === 'jGe') { S.kpick = S.kpick === 'g' ? '' : 'g'; renderKidJar(); return; }
+  if (b.dataset.gem) { k.goal = { n: (k.goal && k.goal.n) || '', amt: (k.goal && k.goal.amt) || 0, em: b.dataset.gem }; S.kpick = ''; kSave(); return; }
+  if (b.dataset.qok) { const x = D.kshop.find(y => y.id === b.dataset.qok); if (x) { x.ok = true; kSave(); } return; }
+  if (b.dataset.qx) { const x = D.kshop.find(y => y.id === b.dataset.qx); if (!x || !confirm('このおみせの記録を消しますか？')) return; x.del = 1; kSave(); toast('消しました', () => { delete x.del; kSave(); }); }
+});
 
 // ---------- こども用タブレット（おこづかいアプリ）とつなぐ ----------
 // Money Scope が家計簿とは別の「こども用の共有」を作り、タブレットを招待する。鍵が別なので、タブレットに家計簿の中身は渡らない。
@@ -1857,6 +1977,9 @@ function ksUnits() {
   for (const x of D.chores) u['c:' + x.id] = x;
   for (const x of D.kdone) u['d:' + x.id] = x;
   for (const x of D.kpay) u['p:' + x.id] = ids.has(x.iid) || x.del ? x : { ...x, del: 1 };
+  for (const x of D.kbank) u['b:' + x.id] = x;
+  for (const x of D.kshop) u['s:' + x.id] = x;
+  for (const x of D.kplan) u['l:' + x.id] = x;
   return u;
 }
 function ksState() {
@@ -1864,12 +1987,17 @@ function ksState() {
   if (!D._ks || D._ks.room !== c.room) D._ks = { room: c.room, seq: 0, h: {}, t: {}, q: [] };
   return D._ks;
 }
+// タブレットから受け取るのは、お手伝いの記録（d:）・おみせの記録（s:、確認済みかどうかは Money Scope が決める）・分け方（l:）だけ
 function ksApply(s, k, v, t, gone) {
-  if (!k.startsWith('d:') || !v || typeof v !== 'object' || !/^\d{4}-\d{2}-\d{2}$/.test(v.date)) return 0;
-  v = { ...v, id: k.slice(2), amt: Math.max(0, Number(v.amt) || 0) };
+  const p = k.split(':')[0], id = k.slice(p.length + 1); let arr;
+  if (!v || typeof v !== 'object' || !id) return 0;
+  if (p === 'd') { if (!/^\d{4}-\d{2}-\d{2}$/.test(v.date)) return 0; v = { ...v, id, amt: Math.max(0, Number(v.amt) || 0) }; arr = D.kdone; }
+  else if (p === 's') { if (!/^\d{4}-\d{2}-\d{2}$/.test(v.date)) return 0; const ex = D.kshop.find(x => x.id === id); v = { ...v, id, t: v.t === 'cost' ? 'cost' : 'sale', n: String(v.n || '').slice(0, 20), amt: Math.max(0, Math.min(99999, Number(v.amt) || 0)), ok: ex ? !!ex.ok : false }; if (ex && ex.del) v.del = 1; arr = D.kshop; }
+  else if (p === 'l') { if (!/^\d{4}-\d{2}$/.test(v.m)) return 0; v = { ...v, id, s: Math.max(0, Number(v.s) || 0), i: Math.max(0, Number(v.i) || 0) }; arr = D.kplan; }
+  else return 0;
   const lt = s.t[k] || 0, h = fnv(JSON.stringify(v));
   if (lt > t || (lt === t && (s.h[k] || '') >= h)) return 0;
-  const j = D.kdone.findIndex(x => x.id === v.id); if (j >= 0) D.kdone[j] = v; else D.kdone.push(v);
+  const j = arr.findIndex(x => x.id === id); if (j >= 0) arr[j] = v; else arr.push(v);
   s.t[k] = t; s.h[k] = h; gone.add(k); return 1;
 }
 function ksCollect(s) {
@@ -1972,7 +2100,7 @@ function start() {
   $('#wCat').innerHTML = catOpts('e');
   const n = applyFixed(); render(); if (n) toast('固定費を' + n + '件、自動で記録しました');
   if (!D.onboarded && !D.items.length && !D.fixed.length && !D.set.income && !D._sync) openGuide();
-  updateMarket(); syTick();
+  updateMarket(); syTick(); idxLoad('ms:idx');
 }
 setInterval(() => { if (D && today() !== lastDay) { lastDay = today(); applyFixed(); render(); } }, 60e3);
 (async () => { try { if (navigator.storage && navigator.storage.persist) PERSIST = await navigator.storage.persisted() || await navigator.storage.persist(); } catch (_) {} })();

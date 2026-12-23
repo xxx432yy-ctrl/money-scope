@@ -445,3 +445,28 @@ p,li{text-wrap:pretty}
   .pick{padding-left:0}
 }
 @media (max-width:400px){#kSetG .srow>input:not(.r){grid-area:n}}
+/* おこづかい：びん・おみせ・支払いの分け方 */
+.jrow{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) minmax(0,1fr) auto;gap:6px;align-items:center}
+.jrow .btn{height:46px}
+.jrow2{display:grid;grid-template-columns:44px minmax(0,1fr) minmax(5em,7em);gap:8px;align-items:center}
+.jrow3{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.jrow3 label{display:grid;gap:4px;font-size:14px;color:var(--mute);font-weight:600}
+.ksplit{flex:1 1 100%;background:var(--pn);border-radius:14px;padding:12px}
+.ksplit>small{display:block;color:var(--mute);font-size:13px;margin-top:2px}
+.ksplit .inp{background:var(--card)}
+.jlist{margin-top:8px}
+details.jset{margin-top:10px;border-top:1px solid var(--rule)}
+details.jset>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600;color:var(--sl);list-style:none}
+details.jset>summary::-webkit-details-marker{display:none}
+details.jset .pick{padding-left:0}
+#kShopW h2 small{margin-left:8px;font-size:13px}
+@media (max-width:400px){.jrow{grid-template-columns:1fr 1fr}.jrow .inp.r{grid-column:1}.jrow .btn{grid-column:2}}
+/* 少し広めのiPhone（Pro Max など）でも、おこづかい設定は2段にして名前を見やすく */
+@media (min-width:401px) and (max-width:520px){
+  #kSetG .srow{grid-template-columns:44px minmax(0,1fr) 36px;grid-template-areas:"a n n" "a m x";row-gap:6px;padding:8px 0}
+  #kSetG .srow+.srow{border-top:1px solid var(--rule)}
+  #kSetG .srow>.avb{grid-area:a;align-self:start}#kSetG .srow>input:not(.r){grid-area:n}#kSetG .srow>input.r{grid-area:m}#kSetG .srow>button.x{grid-area:x}
+  .pick{padding-left:0}
+}
+@media (max-width:520px){.jrow{grid-template-columns:1fr 1fr}.jrow .inp.r{grid-column:1}.jrow .btn{grid-column:2}}
+@media (max-width:400px){.jrow2{grid-template-columns:44px minmax(0,1fr);grid-template-areas:"e n" "e a"}.jrow2>.avb{grid-area:e;align-self:start}#jGn{grid-area:n}#jGa{grid-area:a}}
