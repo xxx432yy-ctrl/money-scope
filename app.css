@@ -470,3 +470,4 @@ details.jset .pick{padding-left:0}
 }
 @media (max-width:520px){.jrow{grid-template-columns:1fr 1fr}.jrow .inp.r{grid-column:1}.jrow .btn{grid-column:2}}
 @media (max-width:400px){.jrow2{grid-template-columns:44px minmax(0,1fr);grid-template-areas:"e n" "e a"}.jrow2>.avb{grid-area:e;align-self:start}#jGn{grid-area:n}#jGa{grid-area:a}}
+.kic{width:1.15em;height:1.15em;display:inline-block;vertical-align:-.22em;flex:none}

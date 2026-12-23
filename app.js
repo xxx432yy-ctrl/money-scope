@@ -53,6 +53,8 @@ const S = { cur: null, view: 'home', q: '', sample: false, rmode: '6m', calSel: 
 // おこづかい：こどもの動物アイコン・色と、お手伝いの絵（こども用タブレットのアプリと同じ並び）
 const K_AV = ['🐶', '🐱', '🐰', '🐻', '🐼', '🦊', '🐨', '🐯', '🦁', '🐸', '🐧', '🦄', '🐹', '🐵', '🦖', '🐬'];
 const K_COL = ['#ff5c8a', '#2f9bff', '#ff9f1a', '#22b573', '#8b5cf6', '#ff6b3d'];
+// おこづかいの「ためる」（豚の貯金箱）の絵。タブレットと同じ
+const K_PIG = '<svg class="kic" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="10" r="7" fill="#ffc93c" stroke="#e0a100" stroke-width="2"/><path d="M11 37c-5-1-6 5-2 6" fill="none" stroke="#ff6f9c" stroke-width="3" stroke-linecap="round"/><rect x="19" y="46" width="8" height="12" rx="3" fill="#ff6f9c"/><rect x="38" y="46" width="8" height="12" rx="3" fill="#ff6f9c"/><ellipse cx="32" cy="38" rx="22" ry="17" fill="#ff8fb1"/><path d="M18 27 15 14l12 8z" fill="#ff6f9c"/><rect x="25" y="21" width="13" height="4" rx="2" fill="#c2456f"/><ellipse cx="54" cy="40" rx="6" ry="5.5" fill="#ff6f9c"/><circle cx="52.5" cy="40" r="1.3" fill="#c2456f"/><circle cx="56" cy="40" r="1.3" fill="#c2456f"/><circle cx="44" cy="32" r="2.6" fill="#1f2a44"/></svg>';
 const K_EM = ['🍽️', '👕', '🛁', '🗑️', '🛒', '🧹', '🍳', '🐶', '🌻', '🛏️', '👟', '📚', '🧺', '🪴', '🚗', '🧽', '🪥', '🎒', '🧸', '⭐'];
 const K_EMAP = [[/皿|食器|茶碗/, '🍽️'], [/洗濯|服|たたむ|干す/, '👕'], [/風呂/, '🛁'], [/ゴミ|ごみ/, '🗑️'], [/買い物|おつかい|お使い/, '🛒'], [/掃除|そうじ|片付|片づけ|整理/, '🧹'], [/料理|ご飯|ごはん|配膳|食事/, '🍳'],
   [/犬|猫|ペット|えさ|散歩/, '🐶'], [/花|水やり|植物/, '🌻'], [/布団|ふとん|ベッド/, '🛏️'], [/靴|くつ/, '👟'], [/勉強|宿題|本|読書/, '📚'], [/車/, '🚗']];
@@ -1872,12 +1874,12 @@ function renderKidJar() {
   const es = [...J.es].sort((a, b) => b.date.localeCompare(a.date) || (b.ts || 0) - (a.ts || 0)).slice(0, 8);
   const keep = { amt: $('#jAmt') ? $('#jAmt').value : '', memo: $('#jMemo') ? $('#jMemo').value : '', jar: $('#jJar') ? $('#jJar').value : 's', dir: $('#jDir') ? $('#jDir').value : '1', open: $('#jSetG') ? $('#jSetG').open : false };
   el.innerHTML = `<h2>${k.av} ${esc(k.n)}のびん（ためる・ふやす）</h2>
-    <div class="eq"><span>🐷 ためる（利息 ${r ? '月' + r + '%' : 'なし'}）</span><span class="num">${yen(J.s)}</span><span>🌳 ふやす（入れた額 ${yen(J.put)}）</span><span class="num ${J.i > J.put ? 'good' : J.i < J.put ? 'exp' : ''}">${yen(J.i)}</span>${g.amt ? `<span>🎯 目標：${esc(g.em || '🎁')} ${esc(g.n || '')}</span><span class="num">${yen(g.amt)}</span>` : ''}</div>
+    <div class="eq"><span>${K_PIG} ためる（利息 ${r ? '月' + r + '%' : 'なし'}）</span><span class="num">${yen(J.s)}</span><span>📈 ふやす（入れた額 ${yen(J.put)}）</span><span class="num ${J.i > J.put ? 'good' : J.i < J.put ? 'exp' : ''}">${yen(J.i)}</span>${g.amt ? `<span>🎯 目標：${esc(g.em || '🎁')} ${esc(g.n || '')}</span><span class="num">${yen(g.amt)}</span>` : ''}</div>
     <p class="p">つかう分は現金で渡し、ためる・ふやすに入れた分をここに記録します（お金はおうちで保管）。利息と、ふやすびんの増減（S&P500の月の変化）は、アプリが毎月計算します。</p>
     <span class="flab">びんに入れる・出す</span>
-    <div class="jrow"><select class="inp" id="jJar" aria-label="びん"><option value="s">🐷 ためる</option><option value="i">🌳 ふやす</option></select><select class="inp" id="jDir" aria-label="入れる・出す"><option value="1">入れた</option><option value="-1">出した</option></select><input class="inp r" id="jAmt" inputmode="numeric" placeholder="金額" aria-label="金額"><button class="btn sm red" id="jAdd">記録</button></div>
+    <div class="jrow"><select class="inp" id="jJar" aria-label="びん"><option value="s">ためる（貯金箱）</option><option value="i">ふやす（株）</option></select><select class="inp" id="jDir" aria-label="入れる・出す"><option value="1">入れた</option><option value="-1">出した</option></select><input class="inp r" id="jAmt" inputmode="numeric" placeholder="金額" aria-label="金額"><button class="btn sm red" id="jAdd">記録</button></div>
     <input class="inp" id="jMemo" maxlength="20" placeholder="メモ（例：お年玉）" aria-label="メモ" style="margin-top:8px">
-    ${es.length ? '<div class="jlist">' + es.map(x => `<div class="fr"><span>${x.jar === 'i' ? '🌳' : '🐷'} ${esc(x.memo || (x.amt > 0 ? '入れた' : '出した'))}<small>${md(x.date)}${x.pid ? ' · 支払いと一緒に記録' : ''}</small></span><span class="num">${x.amt > 0 ? '+' : ''}${yen(x.amt)}</span>${x.pid ? '<span></span>' : `<button class="x" data-jx="${esc(x.id)}" aria-label="この記録を消す">×</button>`}</div>`).join('') + '</div>' : ''}
+    ${es.length ? '<div class="jlist">' + es.map(x => `<div class="fr"><span>${x.jar === 'i' ? '📈' : K_PIG} ${esc(x.memo || (x.amt > 0 ? '入れた' : '出した'))}<small>${md(x.date)}${x.pid ? ' · 支払いと一緒に記録' : ''}</small></span><span class="num">${x.amt > 0 ? '+' : ''}${yen(x.amt)}</span>${x.pid ? '<span></span>' : `<button class="x" data-jx="${esc(x.id)}" aria-label="この記録を消す">×</button>`}</div>`).join('') + '</div>' : ''}
     <details class="jset" id="jSetG"${keep.open ? ' open' : ''}><summary>目標と利息の設定</summary>
       <label class="flab" for="jGn">目標（ほしいもの）</label>
       <div class="jrow2"><button class="avb em" id="jGe" aria-expanded="${S.kpick === 'g'}" aria-label="目標の絵を選ぶ">${g.em || '🎁'}</button><input class="inp" id="jGn" maxlength="12" value="${esc(g.n || '')}" placeholder="例：ゲーム"><input class="inp r" id="jGa" inputmode="numeric" value="${g.amt ? Number(g.amt).toLocaleString('ja-JP') : ''}" placeholder="金額"></div>
@@ -1893,21 +1895,21 @@ function renderKidShop() {
   const m = S.km, C = shopCalc(k.id, D.kshop, m), es = [...C.es].sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts);
   el.innerHTML = `<h2>おみせ（${Number(m.slice(5))}月）${C.wait ? `<small class="exp">確認待ち ${C.wait}</small>` : ''}</h2>
     ${es.length ? `<div class="eq"><span>売上</span><span class="num">${yen(C.sale)}</span><span>材料費</span><span class="num">${C.cost ? '−' : ''}${yen(C.cost)}</span><span class="tot">もうけ</span><span class="num tot">${yen(C.prof)}</span></div>
-      <div class="jlist">${es.map(x => `<div class="fr"><span>${x.t === 'sale' ? '💰 売上' : '🧺 材料費'}：${esc(x.n)}<small>${md(x.date)}${x.ok ? ' · 確認済み' : ''}</small></span><span class="num">${x.t === 'sale' ? '+' : '−'}${yen(x.amt)}</span><span class="nw">${x.ok ? '' : `<button class="btn sm red" data-qok="${esc(x.id)}">確認</button>`}<button class="x" data-qx="${esc(x.id)}" aria-label="この記録を消す">×</button></span></div>`).join('')}</div>`
+      <div class="jlist">${es.map(x => `<div class="fr"><span>${x.t === 'sale' ? '💴 売上' : '🛒 材料費'}：${esc(x.n)}<small>${md(x.date)}${x.ok ? ' · 確認済み' : ''}</small></span><span class="num">${x.t === 'sale' ? '+' : '−'}${yen(x.amt)}</span><span class="nw">${x.ok ? '' : `<button class="btn sm red" data-qok="${esc(x.id)}">確認</button>`}<button class="x" data-qx="${esc(x.id)}" aria-label="この記録を消す">×</button></span></div>`).join('')}</div>`
       : '<p class="p">こどもがタブレットの「おみせ」で、売れたもの（売上）と買った材料（材料費）を記録します。ここで「確認」すると、こどもの画面の「もうけ」の計算に入ります。</p>'}`;
 }
 function kPaySplit(k, m, c) {
   const pl = live(D.kplan).find(x => x.id === k.id + ':' + m), ps = pl ? Math.min(pl.s || 0, c.rest) : 0, pi = pl ? Math.min(pl.i || 0, c.rest - ps) : 0;
   return `<div class="ksplit"><b>${yen(c.rest)} の分け方</b>${pl ? '<small>こどもが決めた分け方です</small>' : '<small>こどもと相談して決めます</small>'}
-    <div class="jrow3"><label>🐷 ためる<input class="inp r num" id="kpS" inputmode="numeric" value="${ps ? ps.toLocaleString('ja-JP') : ''}" placeholder="0"></label><label>🌳 ふやす<input class="inp r num" id="kpI" inputmode="numeric" value="${pi ? pi.toLocaleString('ja-JP') : ''}" placeholder="0"></label></div>
-    <p class="p" id="kpU" data-rest="${c.rest}">🍭 つかう（現金で渡す）：${yen(c.rest - ps - pi)}</p>
+    <div class="jrow3"><label><span>${K_PIG} ためる</span><input class="inp r num" id="kpS" inputmode="numeric" value="${ps ? ps.toLocaleString('ja-JP') : ''}" placeholder="0"></label><label><span>📈 ふやす</span><input class="inp r num" id="kpI" inputmode="numeric" value="${pi ? pi.toLocaleString('ja-JP') : ''}" placeholder="0"></label></div>
+    <p class="p" id="kpU" data-rest="${c.rest}">🛒 つかう（現金で渡す）：${yen(c.rest - ps - pi)}</p>
     <div class="brow" style="margin-bottom:0"><button class="btn red" id="kPayGo" style="flex:1">支払う</button><button class="btn" id="kPayX">やめる</button></div>
     <p class="p">家計簿には ${yen(c.rest)} 全額が「おこづかい」の支出として記録されます。</p></div>`;
 }
 $('#v-kid').addEventListener('input', e => {
   const t = e.target;
   if (t.id === 'kpS' || t.id === 'kpI' || t.id === 'jAmt' || t.id === 'jGa') { const v = digits(t.value); t.value = v ? v.toLocaleString('ja-JP') : ''; }
-  if (t.id === 'kpS' || t.id === 'kpI') { const u = $('#kpU'), rest = Number(u.dataset.rest), left = rest - digits($('#kpS').value) - digits($('#kpI').value); u.textContent = '🍭 つかう（現金で渡す）：' + yen(left); u.classList.toggle('exp', left < 0); }
+  if (t.id === 'kpS' || t.id === 'kpI') { const u = $('#kpU'), rest = Number(u.dataset.rest), left = rest - digits($('#kpS').value) - digits($('#kpI').value); u.textContent = '🛒 つかう（現金で渡す）：' + yen(left); u.classList.toggle('exp', left < 0); }
 });
 // 入力中に作り直さないよう、目標・利息の変更は保存だけ（表示は次に開いたときに更新）
 $('#v-kid').addEventListener('change', e => {

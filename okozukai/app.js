@@ -4,6 +4,9 @@
 // ・Money Scope が作った「こども用の共有」に参加して同期する。記録は端末で暗号化してから送る（サーバーには中身が見えない）
 // ・この端末から送るのは「お手伝いの記録」だけ。家計簿の中身は受け取らない
 const VER = '2.1.0';
+// 「ためる」の豚の貯金箱と「おみせ」の屋台（絵文字では意味がずれるので自作の絵）
+const PIG = '<svg class="kic" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="10" r="7" fill="#ffc93c" stroke="#e0a100" stroke-width="2"/><path d="M11 37c-5-1-6 5-2 6" fill="none" stroke="#ff6f9c" stroke-width="3" stroke-linecap="round"/><rect x="19" y="46" width="8" height="12" rx="3" fill="#ff6f9c"/><rect x="38" y="46" width="8" height="12" rx="3" fill="#ff6f9c"/><ellipse cx="32" cy="38" rx="22" ry="17" fill="#ff8fb1"/><path d="M18 27 15 14l12 8z" fill="#ff6f9c"/><rect x="25" y="21" width="13" height="4" rx="2" fill="#c2456f"/><ellipse cx="54" cy="40" rx="6" ry="5.5" fill="#ff6f9c"/><circle cx="52.5" cy="40" r="1.3" fill="#c2456f"/><circle cx="56" cy="40" r="1.3" fill="#c2456f"/><circle cx="44" cy="32" r="2.6" fill="#1f2a44"/></svg>';
+const STALL = '<svg class="kic" viewBox="0 0 64 64" aria-hidden="true"><rect x="11" y="22" width="5" height="36" rx="2" fill="#b07a4a"/><rect x="48" y="22" width="5" height="36" rx="2" fill="#b07a4a"/><path d="M5 12 32 3l27 9z" fill="#ff3d6e"/><rect x="5" y="12" width="13.5" height="10" fill="#ff5c8a"/><rect x="18.5" y="12" width="13.5" height="10" fill="#fff"/><rect x="32" y="12" width="13.5" height="10" fill="#ff5c8a"/><rect x="45.5" y="12" width="13.5" height="10" fill="#fff"/><circle cx="11.75" cy="22" r="6.75" fill="#ff5c8a"/><circle cx="25.25" cy="22" r="6.75" fill="#fff"/><circle cx="38.75" cy="22" r="6.75" fill="#ff5c8a"/><circle cx="52.25" cy="22" r="6.75" fill="#fff"/><circle cx="24" cy="35" r="4.5" fill="#ff3d6e"/><circle cx="33" cy="35" r="4.5" fill="#22b573"/><circle cx="42" cy="35" r="4.5" fill="#ffc93c"/><rect x="6" y="39" width="52" height="5" rx="2" fill="#e08a2a"/><rect x="9" y="44" width="46" height="14" rx="2" fill="#ffb347"/></svg>';
 const SYNC_URL = 'https://money-scope-sync.xxx-432-yy.workers.dev';
 
 const $ = s => document.querySelector(s);
@@ -118,10 +121,10 @@ function renderMain() {
   if (!ks.length) {
     hero.style.removeProperty('--kc');
     hero.innerHTML = !s || s.st === 'gone'
-      ? `<div class="welcome">🐷💰✨</div><h2>お手伝いでおこづかい</h2><p class="p">お手伝いをしたらボタンをタップ。月末に、おうちの人がおこづかいを支払います。</p><p class="p"><b>はじめに（おうちの人へ）</b><br>Money Scope の「おこづかい → こども用タブレット」で招待コードを出し、この端末の設定に貼り付けてください。こども・お手伝い・金額は Money Scope で決めます。</p><div class="brow"><button class="btn red" id="goSet">設定をひらく</button></div>`
+      ? `<div class="welcome">🧹👛✨</div><h2>お手伝いでおこづかい</h2><p class="p">お手伝いをしたらボタンをタップ。月末に、おうちの人がおこづかいを支払います。</p><p class="p"><b>はじめに（おうちの人へ）</b><br>Money Scope の「おこづかい → こども用タブレット」で招待コードを出し、この端末の設定に貼り付けてください。こども・お手伝い・金額は Money Scope で決めます。</p><div class="brow"><button class="btn red" id="goSet">設定をひらく</button></div>`
       : s.st === 'pending'
         ? `<div class="welcome">⏳</div><h2>おうちの人の「許可」を待っています</h2><p class="p">Money Scope の「おこづかい → こども用タブレット」で「許可」を押してください。</p>`
-        : `<div class="welcome">🐷💰✨</div><h2>つながりました！</h2><p class="p">Money Scope の「おこづかい」で、こどもの名前とお手伝いを登録すると、ここに出てきます。</p>`;
+        : `<div class="welcome">🧹👛✨</div><h2>つながりました！</h2><p class="p">Money Scope の「おこづかい」で、こどもの名前とお手伝いを登録すると、ここに出てきます。</p>`;
     return;
   }
   const k = kidOf(S.kid), c = kCalc(k, m), ended = m < cm;
@@ -131,7 +134,7 @@ function renderMain() {
   const stars = c.done.length ? '⭐'.repeat(Math.min(c.done.length, 15)) + (c.done.length > 15 ? ` <b>×${c.done.length}</b>` : '') : '';
   const msg = m > cm ? 'まだ始まっていない月です' : c.due && c.rest <= 0 ? 'おこづかい、もらったね！' : ended ? 'おうちの人から もらってね' : c.done.length ? 'その調子！ 月末にもらえるよ' : 'お手伝いしたら タップしよう';
   hero.innerHTML = `<div class="h2r"><span class="htl"><span class="av">${kAv(k)}</span><span><b>${esc(k.n)}</b><small>${Number(m.slice(5))}月のおこづかい</small></span></span>${st}</div>
-    <div class="bank"><span class="pig" aria-hidden="true">🐷</span><span class="big num" id="bigAmt">${yen(c.due)}</span></div>
+    <div class="bank"><span class="pig" aria-hidden="true">👛</span><span class="big num" id="bigAmt">${yen(c.due)}</span></div>
     ${stars ? `<div class="stars" aria-label="お手伝い ${c.done.length}回">${stars}</div>` : ''}
     <div class="eq"><span>基本のおこづかい</span><span class="num">${yen(c.base)}</span><span>お手伝い ${c.done.length}回</span><span class="num">${yen(c.work)}</span>${c.paid ? `<span>もらった</span><span class="num">−${yen(c.paid)}</span>` : ''}<span class="tot">${c.paid ? 'これからもらう' : '合計'}</span><span class="num tot">${yen(Math.max(0, c.paid ? c.rest : c.due))}</span></div>
     ${pays ? `<div class="pays">${pays}</div>` : ''}
@@ -222,8 +225,8 @@ function renderBank() {
   const J = jarOf(k), cm = mk(today()), r = rateFor(k, cm), g = k.goal && Number(k.goal.amt) > 0 ? k.goal : null;
   for (const id of ['jSave', 'jInv', 'jPlan', 'jHist']) $('#' + id).style.setProperty('--kc', kCol(k));
   const pct = g ? Math.max(0, Math.min(100, Math.round(J.s / g.amt * 100))) : 0;
-  $('#jSave').innerHTML = `<h2>🐷 ためる びん</h2>
-    <div class="bank"><span class="jem" aria-hidden="true">🫙</span><span class="big num">${yen(J.s)}</span></div>
+  $('#jSave').innerHTML = `<h2>${PIG} ためる びん</h2>
+    <div class="bank"><span class="jem" aria-hidden="true">${PIG}</span><span class="big num">${yen(J.s)}</span></div>
     ${g ? `<div class="goal"><div class="gl"><span class="gem" aria-hidden="true">${esc(g.em || '🎁')}</span><b>${esc(g.n || 'もくひょう')}</b><span class="num">${yen(g.amt)}</span></div>
       <div class="bar" role="progressbar" aria-label="もくひょうまで" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div>
       <p class="p">${J.s >= g.amt ? '🎉 もくひょう たっせい！ おうちの人に はなしてね' : `あと <b class="num">${yen(g.amt - J.s)}</b>（${pct}%）`}</p></div>`
@@ -232,7 +235,7 @@ function renderBank() {
   const st = J.i <= 0 ? '🌰' : J.i < 300 ? '🌱' : J.i < 1000 ? '🌿' : J.i < 3000 ? '🪴' : '🌳';
   const diff = J.i - J.put, last = [...J.hist].reverse().find(h => h.ret != null);
   const lm = last || (() => { const pm = shiftM(cm, -1), a = IDX.m && IDX.m[pm], b = IDX.m && IDX.m[shiftM(pm, -1)]; return a && b ? { m: pm, ret: a / b - 1, gain: 0 } : null; })();
-  $('#jInv').innerHTML = `<h2>🌳 ふやす びん</h2>
+  $('#jInv').innerHTML = `<h2>📈 ふやす びん</h2>
     <div class="bank"><span class="tree" aria-hidden="true">${st}</span><span class="big num">${yen(J.i)}</span></div>
     ${J.put > 0 || J.i > 0 ? `<div class="eq"><span>いれた おかね</span><span class="num">${yen(J.put)}</span><span class="tot">${diff >= 0 ? 'ふえた ぶん' : 'へった ぶん'}</span><span class="num tot ${diff > 0 ? 'good' : diff < 0 ? 'exp' : ''}">${diff > 0 ? '+' : ''}${yen(diff)}</span></div>` : '<p class="p">おうちの人が ふやすびんに おかねを いれると、ここで そだつよ</p>'}
     ${lm ? `<p class="p">${Number(lm.m.slice(5))}月は ${IDXN()}が <b>${Math.abs(lm.ret * 100).toFixed(1)}%</b> ${lm.ret >= 0 ? 'あがって 📈' : 'さがって 📉'}${lm.gain ? `、ふやすびんが <b class="num">${yen(Math.abs(lm.gain))}</b> ${lm.gain > 0 ? 'ふえたよ' : 'へったよ'}` : ''}</p>` : (IDX.m ? '' : '<p class="p">かぶの データを よみこみ中…</p>')}
@@ -241,9 +244,9 @@ function renderBank() {
   renderPlan(k);
   const rows = [...J.hist].reverse().slice(0, 6).filter(h => h.inS || h.inI || h.int || h.gain);
   $('#jHist').innerHTML = '<h2>📒 びんの きろく</h2>' + (rows.map(h => `<div class="day"><span>${mlabel(h.m)}</span><span></span></div>`
-    + (h.inS ? `<div class="fr"><span>🐷 ためるびんに ${h.inS > 0 ? 'いれた' : 'だした'}</span><span></span><span class="num">${h.inS > 0 ? '+' : ''}${yen(h.inS)}</span></div>` : '')
+    + (h.inS ? `<div class="fr"><span>${PIG} ためるびんに ${h.inS > 0 ? 'いれた' : 'だした'}</span><span></span><span class="num">${h.inS > 0 ? '+' : ''}${yen(h.inS)}</span></div>` : '')
     + (h.int ? `<div class="fr"><span>💰 りそく（おまけ）</span><span></span><span class="num good">+${yen(h.int)}</span></div>` : '')
-    + (h.inI ? `<div class="fr"><span>🌳 ふやすびんに ${h.inI > 0 ? 'いれた' : 'だした'}</span><span></span><span class="num">${h.inI > 0 ? '+' : ''}${yen(h.inI)}</span></div>` : '')
+    + (h.inI ? `<div class="fr"><span>📈 ふやすびんに ${h.inI > 0 ? 'いれた' : 'だした'}</span><span></span><span class="num">${h.inI > 0 ? '+' : ''}${yen(h.inI)}</span></div>` : '')
     + (h.gain ? `<div class="fr"><span>${h.gain > 0 ? '📈' : '📉'} かぶの うごき</span><span></span><span class="num ${h.gain > 0 ? 'good' : 'exp'}">${h.gain > 0 ? '+' : ''}${yen(h.gain)}</span></div>` : '')).join('')
     || '<p class="empty">まだ きろくが ないよ</p>');
 }
@@ -273,7 +276,7 @@ function renderPlan(k) {
   const pl = O.plan.find(x => x.id === k.id + ':' + u.m && !x.del) || { s: 0, i: 0 }, s = Math.min(pl.s || 0, u.rest), i = Math.min(pl.i || 0, u.rest - s), use = u.rest - s - i;
   const row = (j, em, n, v, ed) => `<div class="j3"><span class="jem" aria-hidden="true">${em}</span><b>${n}</b><span class="num jv">${yen(v)}</span>${ed ? `<span class="stp"><button class="sb" data-pj="${j}" data-d="-1" aria-label="${n}を へらす"${v <= 0 ? ' disabled' : ''}>−</button><button class="sb" data-pj="${j}" data-d="1" aria-label="${n}を ふやす"${use <= 0 ? ' disabled' : ''}>＋</button></span>` : '<small>のこり ぜんぶ</small>'}</div>`;
   el.innerHTML = `<h2>🫙 ${Number(u.m.slice(5))}月の おこづかい ${yen(u.rest)} を わけよう</h2>
-    <div class="jars3">${row('u', '🍭', 'つかう', use, false)}${row('s', '🐷', 'ためる', s, true)}${row('i', '🌳', 'ふやす', i, true)}</div>
+    <div class="jars3">${row('u', '🛒', 'つかう', use, false)}${row('s', PIG, 'ためる', s, true)}${row('i', '📈', 'ふやす', i, true)}</div>
     <p class="p">きめたら おうちの人に みせてね。おうちの人が しはらう ときに、この とおりに びんに いれるよ。</p>`;
 }
 function planBump(j, d) {
@@ -291,8 +294,8 @@ function renderShop() {
   const m = S.km, cm = mk(today()), C = shopCalc(k.id, O.shop, m), t = S.shT || 'sale';
   for (const id of ['shAdd', 'shSum', 'shLog']) $('#' + id).style.setProperty('--kc', kCol(k));
   const keep = document.activeElement && document.activeElement.id === 'shN';
-  if (!keep) $('#shAdd').innerHTML = `<h2>🏪 ${esc(k.n)}の おみせ</h2>
-    <div class="seg"><button data-st="sale" aria-pressed="${t === 'sale'}">💰 うれた！</button><button data-st="cost" aria-pressed="${t === 'cost'}">🧺 ざいりょうを かった</button></div>
+  if (!keep) $('#shAdd').innerHTML = `<h2>${STALL} ${esc(k.n)}の おみせ</h2>
+    <div class="seg"><button data-st="sale" aria-pressed="${t === 'sale'}">💴 うれた！</button><button data-st="cost" aria-pressed="${t === 'cost'}">🛒 ざいりょうを かった</button></div>
     <label class="flab" for="shN">${t === 'sale' ? 'なにが うれた？' : 'なにを かった？'}</label>
     <input class="inp" id="shN" maxlength="20" placeholder="${t === 'sale' ? 'かたたたき など' : 'かみ など'}">
     <div class="chips">${SH_CH[t].map(c => `<button data-sc="${c}">${c}</button>`).join('')}</div>
@@ -305,7 +308,7 @@ function renderShop() {
   $('#shSum').innerHTML = `<h2>📊 ${Number(m.slice(5))}月の おみせ</h2>
     <div class="eq"><span>うりあげ（うれた おかね）</span><span class="num">${yen(C.sale)}</span><span>ざいりょうひ（つかった おかね）</span><span class="num">${C.cost ? '−' : ''}${yen(C.cost)}</span><span class="tot">もうけ</span><span class="num tot ${C.prof > 0 ? 'good' : C.prof < 0 ? 'exp' : ''}">${yen(C.prof)}</span></div>
     <p class="p">もうけ ＝ うりあげ − ざいりょうひ</p>${C.wait ? `<p class="p">⏳ おうちの人の かくにん まち ${C.wait}こ（かくにん されると けいさんに はいるよ）</p>` : ''}`;
-  $('#shLog').innerHTML = '<h2>📝 おみせの きろく</h2>' + ([...C.es].sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts).map(x => `<div class="fr"><span>${x.t === 'sale' ? '💰' : '🧺'} ${esc(x.n)}<small>${md(x.date)} · ${x.ok ? '✅ かくにん ずみ' : '⏳ かくにん まち'}</small></span><span></span><span class="num ${x.t === 'sale' ? 'good' : ''}">${x.t === 'sale' ? '+' : '−'}${yen(x.amt)}</span></div>`).join('') || '<p class="empty">うれたら「うれた！」で きろくしよう</p>');
+  $('#shLog').innerHTML = '<h2>📝 おみせの きろく</h2>' + ([...C.es].sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts).map(x => `<div class="fr"><span>${x.t === 'sale' ? '💴' : '🛒'} ${esc(x.n)}<small>${md(x.date)} · ${x.ok ? '✅ かくにん ずみ' : '⏳ かくにん まち'}</small></span><span></span><span class="num ${x.t === 'sale' ? 'good' : ''}">${x.t === 'sale' ? '+' : '−'}${yen(x.amt)}</span></div>`).join('') || '<p class="empty">うれたら「うれた！」で きろくしよう</p>');
 }
 function shopAdd() {
   const k = kidOf(S.kid), t = S.shT || 'sale', amt = S.shA || 0; if (!k) return;
@@ -313,7 +316,7 @@ function shopAdd() {
   const m = S.km, T = today(), n = (S.shN || '').trim().slice(0, 20) || (t === 'sale' ? 'うれた もの' : 'ざいりょう');
   const x = { id: newId(), kid: k.id, t, n, amt, date: mk(T) === m ? T : (m < mk(T) ? mEnd(m) : T), ts: Date.now(), ok: false };
   O.shop.push(x); S.shN = ''; S.shA = 0; const el = $('#shN'); if (el) { el.value = ''; el.blur(); } reSave();
-  toast((t === 'sale' ? '💰 ' : '🧺 ') + n + ' ' + yen(amt) + ' を きろくしたよ', () => { x.del = 1; reSave(); });
+  toast((t === 'sale' ? '💴 ' : '🛒 ') + n + ' ' + yen(amt) + ' を きろくしたよ', () => { x.del = 1; reSave(); });
 }
 
 // バッジ
@@ -323,13 +326,13 @@ const BADGES = [
   { id: 'c50', em: '🏆', n: 'おてつだい 50かい', how: 'ぜんぶで 50かい', t: c => c.done >= 50 },
   { id: 'c100', em: '👑', n: 'おてつだい 100かい', how: 'ぜんぶで 100かい', t: c => c.done >= 100 },
   { id: 'p1', em: '🎁', n: 'はじめての おこづかい', how: 'おこづかいを もらう', t: c => c.paid },
-  { id: 's1', em: '🐷', n: 'はじめての ちょきん', how: 'ためるびんに いれる', t: c => c.es.some(x => x.jar !== 'i' && x.amt > 0) },
+  { id: 's1', em: PIG, n: 'はじめての ちょきん', how: 'ためるびんに いれる', t: c => c.es.some(x => x.jar !== 'i' && x.amt > 0) },
   { id: 'in', em: '💰', n: 'りそくを もらった', how: 'りそくが つく', t: c => c.J.int > 0 },
   { id: 'gl', em: '🎯', n: 'もくひょう たっせい', how: 'ためるびんが もくひょうに とどく', t: c => c.goal > 0 && c.J.s >= c.goal },
   { id: 'i1', em: '🌱', n: 'はじめての とうし', how: 'ふやすびんに いれる', t: c => c.es.some(x => x.jar === 'i' && x.amt > 0) },
   { id: 'ig', em: '🌳', n: 'きが そだった', how: 'ふやすびんが いれた おかねより ふえる', t: c => c.J.put > 0 && c.J.i > c.J.put },
   { id: 'ih', em: '☔', n: 'へっても まった', how: 'かぶが さがっても ふやすびんを つづける', t: c => c.J.i > 0 && c.J.hist.some(h => h.gain < 0) },
-  { id: 'sh', em: '🏪', n: 'おみせ オープン', how: 'おみせで はじめて うれる', t: c => c.shop.some(x => x.ok && x.t === 'sale') },
+  { id: 'sh', em: STALL, n: 'おみせ オープン', how: 'おみせで はじめて うれる', t: c => c.shop.some(x => x.ok && x.t === 'sale') },
   { id: 'pr', em: '💹', n: 'もうけが でた', how: 'ひと月の もうけが プラス', t: c => c.prof },
   { id: 'qz', em: '🧠', n: 'クイズ まんてん', how: 'クイズで 3もん ぜんぶ せいかい', t: c => c.qz.some(q => q.best >= 3) },
   { id: 'q3', em: '📚', n: 'クイズ 3か月', how: '3つの つきで クイズに ちょうせん', t: c => c.qz.length >= 3 }
@@ -444,7 +447,7 @@ function burst(cid, label, em) {
 }
 function party(who, amt, sub) {
   const el = document.createElement('div'); el.className = 'party'; el.setAttribute('role', 'status');
-  el.innerHTML = `<div class="pbox"><div class="pe">🎉</div><b>${esc(who)}</b><div class="pa num">${esc(amt)}</div><div class="pt">${esc(sub || 'おこづかい、どうぞ！')}</div></div>`;
+  el.innerHTML = `<div class="pbox"><div class="pe">🎉</div><b>${esc(who)}</b><div class="pa num">${/^<svg/.test(amt) ? amt : esc(amt)}</div><div class="pt">${esc(sub || 'おこづかい、どうぞ！')}</div></div>`;
   if (!calm()) for (let i = 0; i < 24; i++) { const c = document.createElement('i'); c.className = 'cf'; c.textContent = ['🎊', '⭐', '🪙', '💖', '✨', '🎈'][i % 6]; c.style.left = Math.random() * 100 + '%'; c.style.animationDelay = Math.random() * 400 + 'ms'; c.style.animationDuration = 1400 + Math.random() * 900 + 'ms'; el.appendChild(c); }
   el.addEventListener('click', () => el.remove()); document.body.appendChild(el); setTimeout(() => el.remove(), 2600);
 }

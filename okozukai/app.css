@@ -285,3 +285,7 @@ body.hastabs #toast{bottom:calc(96px + env(safe-area-inset-bottom,0px))}
 body{word-break:keep-all;overflow-wrap:anywhere}
 @media (max-width:520px){#due{flex-direction:column;align-items:stretch}#due .btn{order:2;height:44px}}
 @media (max-width:400px){.bd{padding:10px 4px}.bd b{font-size:13px}.bd small{font-size:11px}.be{font-size:34px}}
+/* 自作の絵（豚の貯金箱・屋台）は文字と同じ大きさで並べる */
+.kic{width:1.15em;height:1.15em;display:inline-block;vertical-align:-.22em;flex:none}
+.tabs .kic{width:30px;height:30px;vertical-align:middle}
+.jem .kic,.be .kic,.pa .kic{width:1em;height:1em;vertical-align:middle}
