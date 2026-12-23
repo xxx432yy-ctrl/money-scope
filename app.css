@@ -471,3 +471,8 @@ details.jset .pick{padding-left:0}
 @media (max-width:520px){.jrow{grid-template-columns:1fr 1fr}.jrow .inp.r{grid-column:1}.jrow .btn{grid-column:2}}
 @media (max-width:400px){.jrow2{grid-template-columns:44px minmax(0,1fr);grid-template-areas:"e n" "e a"}.jrow2>.avb{grid-area:e;align-self:start}#jGn{grid-area:n}#jGa{grid-area:a}}
 .kic{width:1.15em;height:1.15em;display:inline-block;vertical-align:-.22em;flex:none}
+/* がんばりカード（保護者） */
+.crs{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}
+.crs button{min-height:40px;padding:4px 12px;border:2px solid transparent;border-radius:999px;background:var(--pn);font-size:14px;font-weight:600;color:var(--ink);text-align:left}
+.crs button[aria-pressed=true]{border-color:var(--red,#e0332f);background:var(--card)}
+#kCardW h2 small{margin-left:8px;font-size:13px;color:var(--mute)}

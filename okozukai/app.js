@@ -42,11 +42,11 @@ const kAv = k => k.av || AV[Math.max(0, O.kids.indexOf(k)) % AV.length];
 const kCol = k => KCOL[(k.col ?? Math.max(0, O.kids.indexOf(k))) % KCOL.length];
 const hEm = h => h.em || (EMAP.find(([re]) => re.test(h.n)) || [, '⭐'])[1];
 const TILE = ['#ffe3ec', '#dff0ff', '#fff1d1', '#dcf7e9', '#ece4ff', '#ffe5d9'], TILE_D = ['#4a2236', '#1b3656', '#4a3a16', '#15402f', '#30275a', '#4d2b1f'];
-function blank() { return { v: 2, kids: [], chores: [], done: [], pay: [], bank: [], shop: [], plan: [] }; }
+function blank() { return { v: 2, kids: [], chores: [], done: [], pay: [], bank: [], shop: [], plan: [], card: [] }; }
 function normalize(d) {
   const b = blank(); if (!d || typeof d !== 'object') return b;
   const { link, msq, lastbk, ...rest } = d, o = { ...b, ...rest, v: 2 };
-  for (const k of ['kids', 'chores', 'done', 'pay', 'bank', 'shop', 'plan']) o[k] = Array.isArray(o[k]) ? o[k].filter(x => x && typeof x === 'object') : [];
+  for (const k of ['kids', 'chores', 'done', 'pay', 'bank', 'shop', 'plan', 'card']) o[k] = Array.isArray(o[k]) ? o[k].filter(x => x && typeof x === 'object') : [];
   o.kids = o.kids.map(k => ({ ...k, id: String(k.id || newId()), n: String(k.n || '').slice(0, 10), base: Math.max(0, Number(k.base) || 0) }));
   o.chores = o.chores.map(h => ({ ...h, id: String(h.id || newId()), n: String(h.n || '').slice(0, 20), amt: Math.max(0, Number(h.amt) || 0) }));
   o.done = o.done.filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x.date)).map(x => ({ ...x, amt: Math.max(0, Number(x.amt) || 0) }));
@@ -71,8 +71,17 @@ const kDone = (kid, m) => live(O.done).filter(x => x.kid === kid && mk(x.date) =
 const kPays = (kid, m) => live(O.pay).filter(x => x.kid === kid && x.m === m);
 function kCalc(k, m) {
   const done = kDone(k.id, m), base = !k.from || k.from <= m ? (k.base || 0) : 0;
-  const work = done.reduce((s, x) => s + x.amt, 0), due = base + work, paid = kPays(k.id, m).reduce((s, x) => s + x.amt, 0);
-  return { done, base, work, due, paid, rest: due - paid };
+  const work = done.reduce((s, x) => s + x.amt, 0), cd = cardCalc(k.id, O.card, m), due = base + work + cd.bonus, paid = kPays(k.id, m).reduce((s, x) => s + x.amt, 0);
+  return { done, base, work, bonus: cd.bonus, due, paid, rest: due - paid };
+}
+// ---------- がんばりカード（テストに向けた取り組みを、おうちの人がカードで認める） ----------
+// 点数ではなく取り組み方を認める。CARD_N 枚たまるごとに CARD_Y 円を、その枚数に届いた月のおこづかいに足す
+const CARD_N = 5, CARD_Y = 500;
+const CARD_R = { prep: ['📝', 'テストに向けて準備した', 'テストに むけて じゅんびした'], fix: ['🔍', '間違いを見直して直した', 'まちがいを みなおして なおした'], grow: ['🆙', '前よりできるようになった', 'まえより できるように なった'], try: ['💪', '最後まであきらめなかった', 'さいごまで あきらめなかった'], hard: ['🧗', '苦手に挑戦した', 'にがてに ちょうせんした'] };
+function cardCalc(kid, cards, m) {
+  const all = cards.filter(x => !x.del && x.kid === kid && /^\d{4}-\d{2}-\d{2}$/.test(x.date)).sort((a, b) => a.date.localeCompare(b.date) || (a.ts || 0) - (b.ts || 0));
+  const n0 = all.filter(x => x.date < m + '-01').length, n1 = all.filter(x => x.date.slice(0, 7) <= m).length;
+  return { all, n: n1, bonus: (Math.floor(n1 / CARD_N) - Math.floor(n0 / CARD_N)) * CARD_Y, inM: all.filter(x => x.date.slice(0, 7) === m) };
 }
 // 支払いを待っている月（終わった月、または月末の3日前から今月）
 function unpaid() {
@@ -136,7 +145,7 @@ function renderMain() {
   hero.innerHTML = `<div class="h2r"><span class="htl"><span class="av">${kAv(k)}</span><span><b>${esc(k.n)}</b><small>${Number(m.slice(5))}月のおこづかい</small></span></span>${st}</div>
     <div class="bank"><span class="pig" aria-hidden="true">👛</span><span class="big num" id="bigAmt">${yen(c.due)}</span></div>
     ${stars ? `<div class="stars" aria-label="お手伝い ${c.done.length}回">${stars}</div>` : ''}
-    <div class="eq"><span>基本のおこづかい</span><span class="num">${yen(c.base)}</span><span>お手伝い ${c.done.length}回</span><span class="num">${yen(c.work)}</span>${c.paid ? `<span>もらった</span><span class="num">−${yen(c.paid)}</span>` : ''}<span class="tot">${c.paid ? 'これからもらう' : '合計'}</span><span class="num tot">${yen(Math.max(0, c.paid ? c.rest : c.due))}</span></div>
+    <div class="eq">${c.base ? `<span>基本のおこづかい</span><span class="num">${yen(c.base)}</span>` : ''}<span>おてつだい ${c.done.length}かい</span><span class="num">${yen(c.work)}</span>${c.bonus ? `<span>🃏 がんばりカード</span><span class="num">${yen(c.bonus)}</span>` : ''}${c.paid ? `<span>もらった</span><span class="num">−${yen(c.paid)}</span>` : ''}<span class="tot">${c.paid ? 'これからもらう' : '合計'}</span><span class="num tot">${yen(Math.max(0, c.paid ? c.rest : c.due))}</span></div>
     ${pays ? `<div class="pays">${pays}</div>` : ''}
     <p class="p">${msg}</p>${c.rest > 0 && m <= cm && (ended || dnum(mEnd(m)) - dnum(T) <= 2) ? '<div class="brow" style="margin-bottom:0"><button class="btn red" id="goPlan" style="flex:1">' + TRIO + ' わけかたを きめよう</button></div>' : ''}`;
   const di = $('#kDate'); di.value = S.kdate; di.min = m + '-01'; di.max = mEnd(m) < T ? mEnd(m) : T;
@@ -337,12 +346,13 @@ const BADGES = [
   { id: 'ih', em: '☔', n: 'へっても まった', how: 'かぶの ねだんが さがっても つづける', t: c => c.J.i > 0 && c.J.hist.some(h => h.gain < 0) },
   { id: 'sh', em: STALL, n: 'おみせ オープン', how: 'おみせで はじめて うれた', t: c => c.shop.some(x => x.ok && x.t === 'sale') },
   { id: 'pr', em: '💹', n: 'もうけが でた', how: 'うれた おかねが ざいりょうの おかねより おおい', t: c => c.prof },
+  { id: 'g1', em: '🃏', n: 'がんばりカード', how: 'テストの がんばりで カードを もらう', t: c => c.cards > 0 },
   { id: 'qz', em: '🧠', n: 'クイズ まんてん', how: 'クイズで 3もん ぜんぶ せいかい', t: c => c.qz.some(q => q.best >= 3) },
   { id: 'q3', em: '📚', n: 'クイズ 3か月', how: '3つの つきで クイズに ちょうせん', t: c => c.qz.length >= 3 }
 ];
 function badgeCtx(k) {
   const shop = live(O.shop).filter(x => x.kid === k.id), J = jarOf(k), ms = [...new Set(shop.map(x => mk(x.date)))];
-  return { done: live(O.done).filter(x => x.kid === k.id).length, paid: live(O.pay).some(p => p.kid === k.id), J, es: J.es, goal: k.goal ? Number(k.goal.amt) || 0 : 0, shop,
+  return { done: live(O.done).filter(x => x.kid === k.id).length, paid: live(O.pay).some(p => p.kid === k.id), J, es: J.es, goal: k.goal ? Number(k.goal.amt) || 0 : 0, shop, cards: cardCalc(k.id, O.card, mk(today())).n,
     prof: ms.some(m => shopCalc(k.id, O.shop, m).prof > 0), qz: Object.entries(O.qz || {}).filter(([key]) => key.startsWith(k.id + ':')).map(([, v]) => v) };
 }
 function earned(k) { const c = badgeCtx(k), e = new Set((O.bseen && O.bseen[k.id]) || []); for (const b of BADGES) if (b.t(c)) e.add(b.id); return e; }
@@ -355,12 +365,22 @@ function checkBadges() {
     if (k.id === S.kid) { const b = BADGES.find(x => x.id === nw[nw.length - 1]); setTimeout(() => party(kAv(k) + ' ' + k.n, b.em, 'バッジ「' + b.n + '」 ゲット！'), 900); }
   }
 }
+// がんばりカード
+function renderCard(k) {
+  const el = $('#kCard'), C = cardCalc(k.id, O.card, mk(today())), have = C.n % CARD_N || (C.n ? CARD_N : 0), last = C.all[C.all.length - 1];
+  el.style.setProperty('--kc', kCol(k));
+  el.innerHTML = `<h2>🃏 がんばりカード <small class="num">ぜんぶで ${C.n}まい</small></h2>
+    <div class="cslots">${Array.from({ length: CARD_N }, (_, i) => { const x = C.all[C.n - have + i]; return `<span class="cs${i < have ? ' on' : ''}">${i < have ? (CARD_R[x.r] || CARD_R.try)[0] : ''}</span>`; }).join('')}</div>
+    <p class="p">${have && have < CARD_N ? `あと <b>${CARD_N - have}まい</b> で ${yen(CARD_Y)} もらえるよ` : C.n ? `${CARD_N}まい たまったね！ ${yen(CARD_Y)} が おこづかいに はいったよ。つぎの カードから また あつめよう` : `テストの ために がんばると、おうちの人が カードを くれるよ。${CARD_N}まい あつめると ${yen(CARD_Y)}`}</p>
+    ${last ? `<div class="clast"><b>${(CARD_R[last.r] || CARD_R.try)[0]} ${(CARD_R[last.r] || CARD_R.try)[2]}</b>${last.memo ? `<span>「${esc(last.memo)}」</span>` : ''}<small>${md(last.date)} おうちの人より</small></div>` : ''}
+    <p class="p">てんすうでは なくて、がんばった ことを みて くれる カードだよ。</p>`;
+}
 function renderBadge() {
   const k = kidOf(S.kid); if (!k) return;
   const e = earned(k);
   $('#bdg').innerHTML = `<h2>🏅 ${esc(k.n)}の バッジ <small>${[...e].filter(id => BADGES.some(b => b.id === id)).length} / ${BADGES.length}</small></h2>
     <div class="bgrid">${BADGES.map(b => `<div class="bd${e.has(b.id) ? ' on' : ''}"><span class="be" aria-hidden="true">${e.has(b.id) ? b.em : '❔'}</span><b>${b.n}</b><small>${b.how}</small></div>`).join('')}</div>`;
-  renderQuiz(k);
+  renderCard(k); renderQuiz(k);
 }
 
 // クイズ（月に1回・3もん。こどもの記録から作る問題もまぜる）
@@ -503,8 +523,8 @@ async function api(c, act, body, method) {
 const parseCode = (code, pre) => { const m = String(code).replace(/\s/g, '').match(new RegExp(pre + '-([A-Za-z0-9_-]{22})([A-Za-z0-9_-]{43})([A-Za-z0-9_-]{43})')); return m && { room: m[1], sec: m[2], inv: m[3] }; };
 
 // ---------- タブレット・iPhoneで共有（このアプリの端末どうし） ----------
-const SY = { ticking: false, last: 0, err: '', timer: null, paid: [] };
-const SY_ARR = { k: 'kids', c: 'chores', d: 'done', p: 'pay', b: 'bank', s: 'shop', l: 'plan' };
+const SY = { ticking: false, last: 0, err: '', timer: null, paid: [], card: [] };
+const SY_ARR = { k: 'kids', c: 'chores', d: 'done', p: 'pay', b: 'bank', s: 'shop', l: 'plan', g: 'card' };
 const syS = () => O && O._sync;
 const syLive = () => { const s = syS(); return !!(s && s.st === 'ok' && !s.init); };
 function syUnits() {
@@ -518,6 +538,7 @@ function syPut(k, v) {
   const i = k.indexOf(':'), p = i < 0 ? k : k.slice(0, i), id = i < 0 ? '' : k.slice(i + 1);
   if (SY_ARR[p]) { if (!v || typeof v !== 'object') return; const a = O[SY_ARR[p]], j = a.findIndex(x => x.id === id);
     if (p === 'p' && !v.del && (j < 0 || a[j].del)) SY.paid.push(v);
+    if (p === 'g' && !v.del && (j < 0 || a[j].del)) SY.card.push(v);
     if (j >= 0) a[j] = v; else a.push(v); }
 }
 // 新しいほうを採用（同時刻なら内容で決める＝どの端末でも同じ結果）
@@ -555,7 +576,7 @@ async function syPull() {
     // 参加した直後に受け取った支払いは、お祝いしない
     const u = syUnits();
     for (const k in u) if (!(k in s.h)) s.h[k] = fnv(JSON.stringify(u[k]));
-    s.init = false; SY.paid = []; n++;
+    s.init = false; SY.paid = []; SY.card = []; n++;
   }
   if (n) { const keep = O._sync; O = normalize(O); O._sync = keep; }
   if (r.head - r.since > 300 && !s.q.length && s.seq === r.head) {
@@ -583,6 +604,10 @@ async function syTick(force) {
     // おうちの人が Money Scope で支払ったら、お祝い
     const p = SY.paid.filter(x => kidOf(x.kid)); SY.paid = [];
     if (p.length) { const x = p[p.length - 1], k = kidOf(x.kid); S.kid = k.id; S.km = x.m; render(); party(kAv(k) + ' ' + k.n, yen(p.filter(y => y.kid === k.id).reduce((a, y) => a + y.amt, 0))); }
+    // がんばりカードが届いたら、カードのお祝い（支払いのお祝いと重なるときは少しあとで）
+    const g = SY.card.filter(x => kidOf(x.kid)); SY.card = [];
+    if (g.length) { const x = g[g.length - 1], k = kidOf(x.kid), n = cardCalc(k.id, O.card, mk(today())).n, rr = CARD_R[x.r] || CARD_R.try;
+      setTimeout(() => { S.kid = k.id; render(); party(kAv(k) + ' ' + k.n, rr[0] + ' がんばりカード', n % CARD_N === 0 ? `${CARD_N}まい たまった！ ${yen(CARD_Y)} プラス` : rr[2] + '！'); }, p.length ? 2800 : 0); }
   }
 }
 function syLater(ms) { clearTimeout(SY.timer); SY.timer = setTimeout(() => syTick(), ms); }

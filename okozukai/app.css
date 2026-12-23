@@ -294,3 +294,13 @@ body{word-break:keep-all;overflow-wrap:anywhere}
 .jem .kic,.be .kic,.pa .kic{width:1.2em;height:1.2em}
 .tabs .kic{width:34px;height:34px}
 @media (max-width:400px){.seg button{font-size:14px;padding:4px 6px;line-height:1.35}}
+/* がんばりカード */
+.cslots{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:8px 0}
+.cs{aspect-ratio:3/4;border-radius:12px;border:3px dashed color-mix(in srgb,var(--kc) 40%,var(--card));display:grid;place-items:center;font-size:clamp(22px,5vw,34px)}
+.cs.on{border:0;background:linear-gradient(160deg,#fff3c4,#ffd36b);box-shadow:0 4px 10px rgb(255 180 0/.3)}
+@media (prefers-color-scheme:dark){.cs.on{background:linear-gradient(160deg,#5a4a1f,#8a6a1a)}}
+.clast{display:grid;gap:2px;background:var(--pn);border-radius:16px;padding:10px 14px;margin:6px 0}
+.clast b{font-size:16px}
+.clast span{font-size:15px}
+.clast small{color:var(--mute);font-size:12px}
+.cslots{max-width:460px}

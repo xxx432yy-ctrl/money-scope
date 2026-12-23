@@ -61,7 +61,7 @@ const K_EMAP = [[/皿|食器|茶碗/, '🍽️'], [/洗濯|服|たたむ|干す/
 const hEm = h => h.em || (K_EMAP.find(([re]) => re.test(h.n)) || [, '⭐'])[1];
 function blank() {
   return { v: 2, set: { exp: DEFEXP(), inc: ['給与', '賞与', '副収入', 'その他'], sd: 1, carry: true, lockMin: 1, income: 0, save: 0, hh: 0, lines: 1 },
-    items: [], fixed: [], fixedDone: {}, presets: [], rules: [], memo: {}, wish: [], seen: [], csvMaps: {}, tips: {}, pcat: {}, lastbk: null, kids: [], chores: [], kdone: [], kpay: [], kbank: [], kshop: [], kplan: [] };
+    items: [], fixed: [], fixedDone: {}, presets: [], rules: [], memo: {}, wish: [], seen: [], csvMaps: {}, tips: {}, pcat: {}, lastbk: null, kids: [], chores: [], kdone: [], kpay: [], kbank: [], kshop: [], kplan: [], kcard: [] };
 }
 function normalize(d) {
   const b = blank();
@@ -75,7 +75,7 @@ function normalize(d) {
   if (!Array.isArray(o.set.incomes)) o.set.incomes = o.set.income > 0 ? [{ id: 'inc1', n: '', amt: o.set.income, day: o.set.sd }] : [];
   o.set.incomes = o.set.incomes.filter(x => x && typeof x === 'object').slice(0, 4).map((x, i) => ({ id: String(x.id || 'inc' + (i + 1)), n: String(x.n || '').slice(0, 10), amt: Math.max(0, Number(x.amt) || 0), day: Math.min(31, Math.max(1, Number(x.day) || 1)) }));
   if (o.set.incomes.length) o.set.income = o.set.incomes.reduce((t, x) => t + x.amt, 0);
-  for (const k of ['items', 'fixed', 'presets', 'rules', 'wish', 'seen', 'kids', 'chores', 'kdone', 'kpay', 'kbank', 'kshop', 'kplan']) if (!Array.isArray(o[k])) o[k] = [];
+  for (const k of ['items', 'fixed', 'presets', 'rules', 'wish', 'seen', 'kids', 'chores', 'kdone', 'kpay', 'kbank', 'kshop', 'kplan', 'kcard']) if (!Array.isArray(o[k])) o[k] = [];
   for (const k of ['fixedDone', 'memo', 'csvMaps', 'tips', 'pcat']) if (!o[k] || typeof o[k] !== 'object' || Array.isArray(o[k])) o[k] = {};
   o.kids = o.kids.filter(k => k && typeof k === 'object').map((k, i) => K_AV.includes(k.av) && Number.isInteger(k.col) ? k : { ...k, av: K_AV.includes(k.av) ? k.av : K_AV[i % K_AV.length], col: Number.isInteger(k.col) ? k.col % K_COL.length : i % K_COL.length });
   if (o._sync && (typeof o._sync !== 'object' || !o._sync.room)) delete o._sync;
@@ -1461,9 +1461,9 @@ window.addEventListener('pagehide', () => { if (D) flush(); });
 const SYNC_URL = 'https://money-scope-sync.xxx-432-yy.workers.dev';
 const SYNC_ON = !/REPLACE_ME/.test(SYNC_URL);
 const SY = { key: null, keyFor: '', ticking: false, last: 0, err: '', members: [], invite: null, joinOpen: false, timer: null };
-const SY_ARR = { i: 'items', f: 'fixed', p: 'presets', w: 'wish', kc: 'kids', kh: 'chores', kd: 'kdone', kp: 'kpay', kb: 'kbank', kq: 'kshop', kl: 'kplan' };
+const SY_ARR = { i: 'items', f: 'fixed', p: 'presets', w: 'wish', kc: 'kids', kh: 'chores', kd: 'kdone', kp: 'kpay', kb: 'kbank', kq: 'kshop', kl: 'kplan', kg: 'kcard' };
 // おこづかいの記録は消さずに del を付ける。古い版の端末が送ってくる「消した」は無視する（古い版はこの記録を知らないため）
-const SY_KEEP = new Set(['kc', 'kh', 'kd', 'kp', 'kb', 'kq', 'kl']);
+const SY_KEEP = new Set(['kc', 'kh', 'kd', 'kp', 'kb', 'kq', 'kl', 'kg']);
 // kroom：こども用タブレットとつなぐ鍵（家族の Money Scope で共有する）
 const SY_OBJ = ['rules', 'memo', 'tips', 'pcat', 'csvMaps', 'seen', 'onboarded', 'started', 'kroom'];
 const u64 = u => b64(u).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -1689,7 +1689,7 @@ $('#syncBox').addEventListener('click', async e => {
 // kids: {id, n, base, from}  chores: {id, n, amt}  kdone: {id, kid, cid, n, amt, date, ts}  kpay: {id, kid, m, amt, date, iid, ts}
 // 消すときは del を付ける（夫婦で共有したときに確実に伝わるように）
 const KCAT = 'おこづかい';
-const K_DEF = () => [['お皿洗い', 30], ['洗濯物をたたむ', 30], ['お風呂掃除', 50], ['ゴミ出し', 20], ['買い物の手伝い', 30], ['玄関掃除', 20]].map(([n, amt]) => ({ id: newId(), n, amt }));
+const K_DEF = () => [['お皿洗い', 100], ['洗濯物をたたむ', 50], ['お風呂掃除', 150], ['ゴミ出し', 50], ['買い物の手伝い', 100], ['玄関掃除', 50]].map(([n, amt]) => ({ id: newId(), n, amt }));
 const live = a => a.filter(x => !x.del);
 const kids = () => live(D.kids);
 const chores = () => live(D.chores);
@@ -1699,8 +1699,8 @@ const kDone = (kid, m) => live(D.kdone).filter(x => x.kid === kid && mk(x.date) 
 const kPays = (kid, m) => live(D.kpay).filter(x => x.kid === kid && x.m === m && D.items.some(i => i.id === x.iid));
 function kCalc(k, m) {
   const done = kDone(k.id, m), base = !k.from || k.from <= m ? (k.base || 0) : 0;
-  const work = done.reduce((s, x) => s + x.amt, 0), due = base + work, paid = kPays(k.id, m).reduce((s, x) => s + x.amt, 0);
-  return { done, base, work, due, paid, rest: due - paid };
+  const work = done.reduce((s, x) => s + x.amt, 0), cd = cardCalc(k.id, D.kcard, m), due = base + work + cd.bonus, paid = kPays(k.id, m).reduce((s, x) => s + x.amt, 0);
+  return { done, base, work, bonus: cd.bonus, due, paid, rest: due - paid };
 }
 const mEnd = m => m + '-' + pad(dim(m));
 // 支払いを待っている月（終わった月、または月末の3日前から今月）
@@ -1733,7 +1733,7 @@ function renderKid() {
   const hero = $('#kHero');
   if (!ks.length) {
     hero.innerHTML = '<h2>お手伝いでおこづかい</h2><p class="p">お手伝いをしたらタップして記録 → 月末に合計を支払うと、家計簿に支出として記録されます。</p><p class="p">まず、こどもの名前を登録してください。</p><button class="btn red" id="kStart">こどもを登録する</button>';
-    $('#kSetG').open = true; renderKidSet(); renderKidLink(); for (const id of ['kJarW', 'kShopW']) $('#' + id).hidden = true; return;
+    $('#kSetG').open = true; renderKidSet(); renderKidLink(); for (const id of ['kJarW', 'kCardW', 'kShopW']) $('#' + id).hidden = true; return;
   }
   const k = kidOf(S.kid), c = kCalc(k, m), cm = mk(T), ended = m < cm, isLast = m === cm && dnum(mEnd(m)) - dnum(T) <= 2;
   const st = c.due === 0 ? '' : c.rest <= 0 ? '<span class="pill good">支払い済み</span>' : c.paid ? `<span class="pill bad">追加分 ${yen(c.rest)} が未払い</span>` : ended ? '<span class="pill bad">未払い</span>' : '';
@@ -1741,7 +1741,7 @@ function renderKid() {
   const pays = kPays(k.id, m).map(p => `<span>${md(p.date)} に ${yen(p.amt)} 支払い</span>`).join('');
   hero.innerHTML = `<div class="h2r"><span class="lab">${esc(k.n)} · ${Number(m.slice(5))}月のおこづかい</span>${st}</div>
     <div class="big num">${yen(c.due)}</div>
-    <div class="eq"><span>基本のおこづかい</span><span class="num">${yen(c.base)}</span><span>お手伝い ${c.done.length}回</span><span class="num">${yen(c.work)}</span>${c.paid ? `<span>支払い済み</span><span class="num">−${yen(c.paid)}</span>` : ''}<span class="tot">${c.paid ? 'これから支払う' : '合計'}</span><span class="num tot">${yen(Math.max(0, c.paid ? c.rest : c.due))}</span></div>
+    <div class="eq">${c.base ? `<span>基本のおこづかい</span><span class="num">${yen(c.base)}</span>` : ''}<span>お手伝い ${c.done.length}回</span><span class="num">${yen(c.work)}</span>${c.bonus ? `<span>🃏 がんばりカード ボーナス</span><span class="num">${yen(c.bonus)}</span>` : ''}${c.paid ? `<span>支払い済み</span><span class="num">−${yen(c.paid)}</span>` : ''}<span class="tot">${c.paid ? 'これから支払う' : '合計'}</span><span class="num tot">${yen(Math.max(0, c.paid ? c.rest : c.due))}</span></div>
     ${pays ? `<p class="p kpays">${pays}</p>` : ''}
     ${payBtn ? `<div class="brow" style="margin-bottom:0">${payBtn}</div>${!ended && !isLast ? '<p class="p">月末にまとめて支払うのがおすすめです（月末が近づくとホームでお知らせします）</p>' : ''}` : ''}
     ${m > cm ? '<p class="p">まだ始まっていない月です</p>' : ''}`;
@@ -1754,7 +1754,7 @@ function renderKid() {
   const g = {}; for (const x of [...c.done].sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts)) (g[x.date] = g[x.date] || []).push(x);
   $('#kLog').innerHTML = Object.keys(g).map(d => `<div class="day"><span>${dlabel(d)}</span><span class="num">${yen(g[d].reduce((s, x) => s + x.amt, 0))}</span></div>`
     + g[d].map(x => `<div class="fr"><span>${esc(x.n)}</span><span class="num">${yen(x.amt)}</span><button class="x" data-kx="${esc(x.id)}" aria-label="${esc(x.n)}の記録を取り消す">×</button></div>`).join('')).join('') || '<p class="empty">お手伝いをしたら上のボタンをタップ</p>';
-  renderKidSet(); renderKidLink(); renderKidJar(); renderKidShop();
+  renderKidSet(); renderKidLink(); renderKidJar(); renderKidCard(); renderKidShop();
   idxFetch('okozukai/index.json', 'ms:idx', () => { if (S.view === 'kid') renderKid(); });
 }
 function renderKidSet() {
@@ -1862,6 +1862,15 @@ async function idxFetch(url, key, after) {
   } catch (_) {}
 }
 
+// ---------- がんばりカード（テストに向けた取り組みを、おうちの人がカードで認める） ----------
+// 点数ではなく取り組み方を認める。CARD_N 枚たまるごとに CARD_Y 円を、その枚数に届いた月のおこづかいに足す
+const CARD_N = 5, CARD_Y = 500;
+const CARD_R = { prep: ['📝', 'テストに向けて準備した', 'テストに むけて じゅんびした'], fix: ['🔍', '間違いを見直して直した', 'まちがいを みなおして なおした'], grow: ['🆙', '前よりできるようになった', 'まえより できるように なった'], try: ['💪', '最後まであきらめなかった', 'さいごまで あきらめなかった'], hard: ['🧗', '苦手に挑戦した', 'にがてに ちょうせんした'] };
+function cardCalc(kid, cards, m) {
+  const all = cards.filter(x => !x.del && x.kid === kid && /^\d{4}-\d{2}-\d{2}$/.test(x.date)).sort((a, b) => a.date.localeCompare(b.date) || (a.ts || 0) - (b.ts || 0));
+  const n0 = all.filter(x => x.date < m + '-01').length, n1 = all.filter(x => x.date.slice(0, 7) <= m).length;
+  return { all, n: n1, bonus: (Math.floor(n1 / CARD_N) - Math.floor(n0 / CARD_N)) * CARD_Y, inM: all.filter(x => x.date.slice(0, 7) === m) };
+}
 // ---------- まなび：3つのびん（ためる・ふやす）とおみせ（保護者の操作） ----------
 // お金は全部現金で渡し、「ためる」「ふやす」に入れた分をここに記録する（記録だけ）。利息と株価の増減はアプリが毎月計算する。
 const msPayOk = pid => { const ids = new Set(D.items.map(i => i.id)); return D.kpay.some(p => p.id === pid && !p.del && ids.has(p.iid)); };
@@ -1890,6 +1899,29 @@ function renderKidJar() {
     </details>`;
   $('#jJar').value = keep.jar; $('#jDir').value = keep.dir; $('#jAmt').value = keep.amt; $('#jMemo').value = keep.memo;
 }
+function renderKidCard() {
+  const el = $('#kCardW'), k = kidOf(S.kid); el.hidden = !k; if (!k) return;
+  if (el.contains(document.activeElement) && document.activeElement.matches('input')) return;
+  const C = cardCalc(k.id, D.kcard, mk(today())), have = C.n % CARD_N || (C.n ? CARD_N : 0), r = S.kcr || 'prep';
+  const es = [...C.all].reverse().slice(0, 6);
+  el.innerHTML = `<h2>🃏 がんばりカード（テスト）<small class="num">${have} / ${CARD_N}</small></h2>
+    <p class="p">点数ではなく、テストに向けた取り組み方を認めてカードを渡します。${CARD_N}枚たまるごとに ${yen(CARD_Y)} が、その月のおこづかいに足されます（${have === CARD_N ? `${CARD_N}枚たまりました。次のカードから新しく数えます` : `あと ${CARD_N - have} 枚`}）。</p>
+    <div class="crs">${Object.entries(CARD_R).map(([key, v]) => `<button data-kcr="${key}" aria-pressed="${key === r}">${v[0]} ${v[1]}</button>`).join('')}</div>
+    <input class="inp" id="kcM" maxlength="40" placeholder="ひとこと（ひらがなで）" aria-label="ひとこと">
+    <div class="brow" style="margin:8px 0 0"><button class="btn red" id="kcGo" style="flex:1">${esc(k.n)} にカードを渡す</button></div>
+    ${es.length ? '<div class="jlist">' + es.map(x => `<div class="fr"><span>${(CARD_R[x.r] || CARD_R.try)[0]} ${(CARD_R[x.r] || CARD_R.try)[1]}<small>${md(x.date)}${x.memo ? ' · ' + esc(x.memo) : ''}</small></span><span></span><button class="x" data-kcx="${esc(x.id)}" aria-label="このカードを消す">×</button></div>`).join('') + '</div>' : ''}`;
+}
+$('#v-kid').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return; const k = kidOf(S.kid); if (!k) return;
+  if (b.dataset.kcr) { S.kcr = b.dataset.kcr; for (const x of $('#kCardW').querySelectorAll('[data-kcr]')) x.setAttribute('aria-pressed', x === b); return; }
+  if (b.id === 'kcGo') {
+    const x = { id: newId(), kid: k.id, r: S.kcr || 'prep', memo: $('#kcM').value.trim().slice(0, 40), date: today(), ts: Date.now() };
+    D.kcard.push(x); $('#kcM').value = ''; kSave();
+    const n = cardCalc(k.id, D.kcard, mk(today())).n;
+    toast(k.n + ' にがんばりカードを渡しました' + (n % CARD_N === 0 ? `（${CARD_N}枚たまったので ${yen(CARD_Y)} を足しました）` : `（あと ${CARD_N - n % CARD_N} 枚で ${yen(CARD_Y)}）`), () => { x.del = 1; kSave(); }); return;
+  }
+  if (b.dataset.kcx) { const x = D.kcard.find(y => y.id === b.dataset.kcx); if (!x || !confirm('このカードを消しますか？（ボーナスの計算も変わります）')) return; x.del = 1; kSave(); toast('消しました', () => { delete x.del; kSave(); }); }
+});
 function renderKidShop() {
   const el = $('#kShopW'), k = kidOf(S.kid); el.hidden = !k; if (!k) return;
   const m = S.km, C = shopCalc(k.id, D.kshop, m), es = [...C.es].sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts);
@@ -1982,6 +2014,7 @@ function ksUnits() {
   for (const x of D.kbank) u['b:' + x.id] = x;
   for (const x of D.kshop) u['s:' + x.id] = x;
   for (const x of D.kplan) u['l:' + x.id] = x;
+  for (const x of D.kcard) u['g:' + x.id] = x;
   return u;
 }
 function ksState() {
