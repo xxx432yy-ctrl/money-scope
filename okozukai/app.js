@@ -3,7 +3,7 @@
 // ・記録はこの端末の localStorage（okz:data）に保存
 // ・「タブレット・iPhoneで共有」：Money Scope と同じ共有サーバーで、暗号化してから同期する（サーバーには中身が見えない）
 // ・「Money Scope と連携」：Money Scope の共有に「端末」として参加し、支払いを家計簿の支出として送る
-const VER = '1.1.0';
+const VER = '1.1.1';
 const SYNC_URL = 'https://money-scope-sync.xxx-432-yy.workers.dev';
 
 const $ = s => document.querySelector(s);
@@ -44,7 +44,7 @@ const EMAP = [[/皿|食器|茶碗/, '🍽️'], [/洗濯|服|たたむ|干す/, 
 const kAv = k => k.av || AV[Math.max(0, O.kids.indexOf(k)) % AV.length];
 const kCol = k => KCOL[(k.col ?? Math.max(0, O.kids.indexOf(k))) % KCOL.length];
 const hEm = h => h.em || (EMAP.find(([re]) => re.test(h.n)) || [, '⭐'])[1];
-const TILE = ['#ffe3ec', '#dff0ff', '#fff1d1', '#dcf7e9', '#ece4ff', '#ffe5d9'];
+const TILE = ['#ffe3ec', '#dff0ff', '#fff1d1', '#dcf7e9', '#ece4ff', '#ffe5d9'], TILE_D = ['#4a2236', '#1b3656', '#4a3a16', '#15402f', '#30275a', '#4d2b1f'];
 const K_DEF = () => [['お皿洗い', 30], ['洗濯物をたたむ', 30], ['お風呂掃除', 50], ['ゴミ出し', 20], ['買い物の手伝い', 30], ['玄関掃除', 20]].map(([n, amt]) => ({ id: newId(), n, amt }));
 function blank() { return { v: 1, kids: [], chores: [], done: [], pay: [], link: null, msq: [], lastbk: null }; }
 function normalize(d) {
@@ -121,7 +121,7 @@ function renderMain() {
   }
   const k = kidOf(S.kid), c = kCalc(k, m), ended = m < cm, isLast = m === cm && dnum(mEnd(m)) - dnum(T) <= 2;
   const st = c.due === 0 ? '' : c.rest <= 0 ? '<span class="pill good">支払い済み</span>' : c.paid ? `<span class="pill bad">追加分 ${yen(c.rest)} が未払い</span>` : ended ? '<span class="pill bad">未払い</span>' : '';
-  const pays = kPays(k.id, m).sort((a, b) => a.ts - b.ts).map(p => `<div class="fr"><span>${md(p.date)} に支払い<small>${p.ms ? 'Money Scope に記録' : '家計簿には記録していません'}</small></span><span class="num">${yen(p.amt)}</span><button class="x" data-pu="${esc(p.id)}" aria-label="この支払いを取り消す">×</button></div>`).join('');
+  const pays = kPays(k.id, m).sort((a, b) => a.ts - b.ts).map(p => `<div class="fr"><span>${md(p.date)} に支払い<small>${p.ms ? 'Money Scope に記録' : '家計簿には未記録'}</small></span><span class="num">${yen(p.amt)}</span><button class="x" data-pu="${esc(p.id)}" aria-label="この支払いを取り消す">×</button></div>`).join('');
   hero.style.setProperty('--kc', kCol(k));
   const stars = c.done.length ? '⭐'.repeat(Math.min(c.done.length, 15)) + (c.done.length > 15 ? ` <b>×${c.done.length}</b>` : '') : '';
   hero.innerHTML = `<div class="h2r"><span class="htl"><span class="av">${kAv(k)}</span><span><b>${esc(k.n)}</b><small>${Number(m.slice(5))}月のおこづかい</small></span></span>${st}</div>
@@ -129,11 +129,11 @@ function renderMain() {
     ${stars ? `<div class="stars" aria-label="お手伝い ${c.done.length}回">${stars}</div>` : ''}
     <div class="eq"><span>基本のおこづかい</span><span class="num">${yen(c.base)}</span><span>お手伝い ${c.done.length}回</span><span class="num">${yen(c.work)}</span>${c.paid ? `<span>支払い済み</span><span class="num">−${yen(c.paid)}</span>` : ''}<span class="tot">${c.paid ? 'これから支払う' : '合計'}</span><span class="num tot">${yen(Math.max(0, c.paid ? c.rest : c.due))}</span></div>
     ${pays ? `<div class="pays">${pays}</div>` : ''}
-    ${c.rest > 0 && m <= cm ? `<div class="brow" style="margin-bottom:0"><button class="btn red" id="pay" style="flex:1">${yen(c.rest)} を${c.paid ? '追加で' : ''}支払う</button></div><p class="p">${O.link ? (O.link.st === 'ok' ? '支払うと Money Scope の家計簿にも「おこづかい」の支出として記録されます。' : 'Money Scope で連携の許可がまだです。許可されると家計簿に記録されます。') : 'Money Scope と連携すると、家計簿にも自動で記録できます（設定）。'}${!ended && !isLast ? ' 月末にまとめて支払うのがおすすめです。' : ''}</p>` : ''}
+    ${c.rest > 0 && m <= cm ? `<div class="brow" style="margin-bottom:0"><button class="btn red" id="pay" style="flex:1">${yen(c.rest)} を${c.paid ? '追加で' : ''}支払う</button></div><p class="p">${O.link ? (O.link.st === 'ok' ? '📒 Money Scope にも記録されます' : 'Money Scope の許可待ち（許可後に家計簿へ記録）') : (!ended && !isLast ? '月末にまとめて支払うのがおすすめ' : '')}</p>` : ''}
     ${m > cm ? '<p class="p">まだ始まっていない月です</p>' : ''}`;
   const di = $('#kDate'); di.value = S.kdate; di.min = m + '-01'; di.max = mEnd(m) < T ? mEnd(m) : T;
   const cnt = {}; for (const x of c.done) if (x.date === S.kdate) cnt[x.cid] = (cnt[x.cid] || 0) + 1;
-  $('#kChores').innerHTML = chores().map((h, i) => `<button data-kc="${esc(h.id)}"${m > cm ? ' disabled' : ''} style="--tc:${TILE[i % TILE.length]}"><span class="em" aria-hidden="true">${hEm(h)}</span><b>${esc(h.n)}</b><small class="num">${yen(h.amt)}</small>${cnt[h.id] ? `<i class="kcnt">${cnt[h.id]}</i>` : ''}</button>`).join('')
+  $('#kChores').innerHTML = chores().map((h, i) => `<button data-kc="${esc(h.id)}"${m > cm ? ' disabled' : ''} style="--tc:${TILE[i % TILE.length]};--td:${TILE_D[i % TILE_D.length]}"><span class="em" aria-hidden="true">${hEm(h)}</span><b>${esc(h.n)}</b><small class="num">${yen(h.amt)}</small>${cnt[h.id] ? `<i class="kcnt">${cnt[h.id]}</i>` : ''}</button>`).join('')
     + '<button class="kadd" id="goSet2">＋ ふやす</button>';
   const by = {}; for (const x of c.done) { const b = by[x.n] = by[x.n] || { n: 0, amt: 0 }; b.n++; b.amt += x.amt; }
   $('#kSum').innerHTML = Object.entries(by).sort((a, b) => b[1].amt - a[1].amt).map(([n, b]) => `<div class="fr"><span>${esc(n)}</span><span class="lab">${'⭐'.repeat(Math.min(b.n, 5))}${b.n > 5 ? '…' : ''} ${b.n}回</span><span class="num">${yen(b.amt)}</span></div>`).join('') || '<p class="empty">まだ記録がありません</p>';
@@ -142,7 +142,7 @@ function renderMain() {
     + g[d].map(x => `<div class="fr"><span>${esc(x.n)}</span><span class="num">${yen(x.amt)}</span><button class="x" data-kx="${esc(x.id)}" aria-label="${esc(x.n)}の記録を取り消す">×</button></div>`).join('')).join('') || '<p class="empty">お手伝いをしたら「お手伝いを記録」のボタンをタップ</p>';
 }
 function renderSet() {
-  $('#kKids').innerHTML = kids().map(k => `<div class="srow s4"><button class="avb" data-ka="${esc(k.id)}" style="--kc:${kCol(k)}" aria-label="${esc(k.n)}のアイコンと色を変える">${kAv(k)}</button><input class="inp" data-kn="${esc(k.id)}" value="${esc(k.n)}" maxlength="10" aria-label="名前"><input class="inp r num" inputmode="numeric" data-kb="${esc(k.id)}" value="${k.base ? k.base.toLocaleString('ja-JP') : ''}" placeholder="基本 0円" aria-label="${esc(k.n)}の基本のおこづかい"><button class="x" data-kd="${esc(k.id)}" aria-label="${esc(k.n)}を削除">×</button></div>`).join('');
+  $('#kKids').innerHTML = kids().map(k => `<div class="srow s4"><button class="avb" data-ka="${esc(k.id)}" style="--kc:${kCol(k)}" aria-label="${esc(k.n)}のアイコンと色を変える">${kAv(k)}</button><input class="inp" data-kn="${esc(k.id)}" value="${esc(k.n)}" maxlength="10" aria-label="名前"><input class="inp r num" inputmode="numeric" data-kb="${esc(k.id)}" value="${k.base ? k.base.toLocaleString('ja-JP') : ''}" placeholder="0円" aria-label="${esc(k.n)}の基本のおこづかい"><button class="x" data-kd="${esc(k.id)}" aria-label="${esc(k.n)}を削除">×</button></div>`).join('');
   $('#kCh').innerHTML = chores().map(h => `<div class="srow s4"><button class="avb em" data-he="${esc(h.id)}" aria-label="${esc(h.n)}の絵を変える">${hEm(h)}</button><input class="inp" data-hn="${esc(h.id)}" value="${esc(h.n)}" maxlength="20" aria-label="お手伝いの名前"><input class="inp r num" inputmode="numeric" data-ha="${esc(h.id)}" value="${h.amt.toLocaleString('ja-JP')}" aria-label="${esc(h.n)}の金額"><button class="x" data-hd="${esc(h.id)}" aria-label="${esc(h.n)}を削除">×</button></div>`).join('') || '<p class="p">まだありません。こどもを登録すると例が入ります。</p>';
   renderSync(); renderLink();
   $('#ver').textContent = VER;
@@ -421,7 +421,7 @@ function renderSync() {
     const has = live(O.kids).length + live(O.done).length, keepNm = $('#yName') ? $('#yName').value : '', keepCode = $('#yCode') ? $('#yCode').value : '';
     box.innerHTML = `<p class="p">タブレットとiPhoneなど、複数の端末で同じ記録を見て、どちらからでも記録できます（10秒ほどで反映）。記録はこの端末で暗号化してから送るため、共有サーバーにも中身は見えません。</p>
       <p class="p">はじめに1台で「共有を始める」→「ほかの端末を招待」でコードを出し、もう1台で「招待コードで参加」に貼り付けます。</p>
-      <label class="flab" for="yName">この端末の名前</label><input class="inp" id="yName" maxlength="20" placeholder="例：リビングのタブレット、ママのiPhone">
+      <label class="flab" for="yName">この端末の名前</label><input class="inp" id="yName" maxlength="20" placeholder="例：リビングのタブレット">
       <div class="brow">${SY.joinOpen ? '' : '<button class="btn red" id="yCreate">共有を始める</button>'}<button class="btn" id="yJoinOpen">${SY.joinOpen ? '閉じる' : '招待コードで参加'}</button></div>
       <div id="yJoin" ${SY.joinOpen ? '' : 'hidden'}><label class="flab" for="yCode">招待コード</label><textarea class="inp" id="yCode" rows="3" placeholder="OK1- で始まるコード"></textarea>
       <div class="brow"><button class="btn sm" id="yPaste">貼り付け</button></div>

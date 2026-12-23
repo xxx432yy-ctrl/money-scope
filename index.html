@@ -95,13 +95,13 @@
     </div>
     <div class="card" id="kSumW"><h2>この月のまとめ</h2><div id="kSum"></div></div>
     <div class="card" id="kLogW"><h2>記録</h2><div id="kLog"></div></div>
-    <details class="grp" id="kSetG"><summary>こどもとお手伝いの設定<small id="kSetS"></small></summary><div class="in">
+    <details class="grp" id="kSetG"><summary>こども・お手伝いの設定<small id="kSetS"></small></summary><div class="in">
       <span class="flab">こども（毎月の基本のおこづかい）</span>
       <div id="kKids"></div>
       <div class="srow"><input class="inp" id="kN" placeholder="名前" maxlength="10" aria-label="こどもの名前"><input class="inp r" id="kB" inputmode="numeric" placeholder="基本 0円" aria-label="毎月の基本のおこづかい"><button class="x" id="kAdd" aria-label="こどもを追加">＋</button></div>
       <span class="flab">お手伝い（1回の金額）</span>
       <div id="kCh"></div>
-      <div class="srow"><input class="inp" id="cN" placeholder="お手伝い（例：お皿洗い）" maxlength="20" aria-label="お手伝いの名前"><input class="inp r" id="cA" inputmode="numeric" placeholder="金額" aria-label="1回の金額"><button class="x" id="cAdd" aria-label="お手伝いを追加">＋</button></div>
+      <div class="srow"><input class="inp" id="cN" placeholder="例：お皿洗い" maxlength="20" aria-label="お手伝いの名前"><input class="inp r" id="cA" inputmode="numeric" placeholder="金額" aria-label="1回の金額"><button class="x" id="cAdd" aria-label="お手伝いを追加">＋</button></div>
       <p class="p">月末に「支払う」を押すと、家計簿に「おこづかい」の支出として記録されます。</p>
     </div></details>
   </section>
@@ -136,16 +136,16 @@
     </div></details>
     <details class="grp"><summary>カテゴリと予算<small id="bsum"></small></summary><div class="in">
       <div id="ecats"></div>
-      <div class="srow"><input class="inp" id="nc" placeholder="新しいカテゴリ" aria-label="新しいカテゴリ名"><input class="inp r" id="nb" inputmode="numeric" placeholder="予算" aria-label="予算"><button class="x" id="addc" aria-label="追加">＋</button></div>
+      <div class="srow"><input class="inp" id="nc" placeholder="カテゴリ名" aria-label="新しいカテゴリ名"><input class="inp r" id="nb" inputmode="numeric" placeholder="予算" aria-label="予算"><button class="x" id="addc" aria-label="追加">＋</button></div>
       <label class="flab">収入カテゴリ</label>
       <div class="chips" id="icats"></div>
-      <div class="brow"><input class="inp" id="ni" placeholder="新しい収入カテゴリ" style="flex:1" aria-label="新しい収入カテゴリ名"><button class="btn" id="addi">追加</button></div>
+      <div class="brow"><input class="inp" id="ni" placeholder="収入カテゴリ" style="flex:1" aria-label="新しい収入カテゴリ名"><button class="btn" id="addi">追加</button></div>
     </div></details>
     <details class="grp"><summary>固定費<small id="fsum"></small></summary><div class="in">
       <div id="flist"></div>
       <label class="flab">新しく登録（毎月自動で記録）</label>
       <div class="grid2">
-        <input class="inp" id="fMemo" placeholder="名前（家賃など）" maxlength="30" aria-label="名前">
+        <input class="inp" id="fMemo" placeholder="家賃など" maxlength="30" aria-label="名前">
         <input class="inp r" id="fAmt" inputmode="numeric" placeholder="金額" aria-label="金額">
         <select class="inp" id="fT" aria-label="支出か収入"><option value="e">支出</option><option value="i">収入</option></select>
         <select class="inp" id="fCat" aria-label="カテゴリ"></select>
@@ -161,7 +161,7 @@
     <details class="grp"><summary>自動分類</summary><div class="in">
       <div id="rlist"></div>
       <div class="srow"><input class="inp" id="rK" placeholder="キーワード" aria-label="キーワード"><select class="inp" id="rC" aria-label="カテゴリ"></select><button class="x" id="rAdd" aria-label="追加">＋</button></div>
-      <p class="p">手で直した分類は自動で覚えます（<span id="learnN">0</span>件）</p>
+      <p class="p">手で直した分類は自動で覚えます（<span id="learnN" style="white-space:nowrap">0</span>件）</p>
       <button class="btn sm" id="rReset">覚えた分類をリセット</button>
     </div></details>
     <details class="grp"><summary>自動入力（ショートカット）</summary><div class="in">

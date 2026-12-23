@@ -1,7 +1,7 @@
 /* Money Scope — 端末内だけで動く家計簿。記録は localStorage（任意で AES-GCM 暗号化）にのみ保存し、外部へは送信しない。 */
 'use strict';
 {
-const VER = '1.15.1';
+const VER = '1.15.2';
 
 // ---------- 小さな道具 ----------
 const $ = s => document.querySelector(s);
@@ -458,7 +458,7 @@ function detectSubs() {
 }
 function renderSubs() {
   const s = detectSubs(), tot = s.reduce((t, x) => t + x.yearly, 0);
-  $('#subs').innerHTML = s.length ? `<p class="p">年間 <b class="num exp" style="font-size:17px">${yen(tot)}</b></p>` + s.map((x, i) => `<div class="eqs"><span><b>${esc(x.name)}</b><small>月 ${yen(x.amt)} · ${esc(x.cat)}</small></span><span class="r"><span class="num">年 ${yen(x.yearly)}</span>${x.fixed ? '<small>固定費</small>' : `<br><button class="btn sm" data-sub="${i}">固定費に登録</button>`}</span></div>`).join('')
+  $('#subs').innerHTML = s.length ? `<p class="p">年間 <b class="num exp" style="font-size:17px">${yen(tot)}</b></p>` + s.map((x, i) => `<div class="eqs"><span><b>${esc(x.name)}</b><small>月 ${yen(x.amt)} · ${esc(x.cat)}</small></span><span class="r"><span class="num">年 ${yen(x.yearly)}</span>${x.fixed ? '<br><small>固定費</small>' : `<br><button class="btn sm" data-sub="${i}">固定費に登録</button>`}</span></div>`).join('')
     : '<p class="empty">見つかっていません</p>';
   $('#subs').dataset.json = JSON.stringify(s);
 }
@@ -1623,7 +1623,7 @@ function renderSync() {
   if (!s) {
     const keepNm = $('#yName') ? $('#yName').value : '', keepCode = $('#yCode') ? $('#yCode').value : '';
     box.innerHTML = `<p class="p">iPhoneやタブレットなど、ほかの端末と同じ家計簿・おこづかいを見て、どの端末からでも記録できます（10秒ほどで反映）。記録はこの端末で暗号化してから送るため、共有サーバーにも運営者にも中身は見えません。</p>
-      <label class="flab" for="yName">この端末の名前</label><input class="inp" id="yName" maxlength="20" placeholder="例：パパのiPhone、リビングのタブレット">
+      <label class="flab" for="yName">この端末の名前</label><input class="inp" id="yName" maxlength="20" placeholder="例：パパのiPhone">
       <div class="brow">${SY.joinOpen ? '' : '<button class="btn red" id="yCreate">共有を始める</button>'}<button class="btn" id="yJoinOpen">${SY.joinOpen ? '閉じる' : '招待コードで参加'}</button></div>
       <div id="yJoin" ${SY.joinOpen ? '' : 'hidden'}><label class="flab" for="yCode">招待コード</label><textarea class="inp ycode" id="yCode" rows="3" placeholder="相手から届いた MS1- で始まるコード"></textarea>
       <div class="brow"><button class="btn sm" id="yPaste">貼り付け</button></div>
@@ -1736,7 +1736,7 @@ function renderKid() {
   const di = $('#kDate'); di.value = S.kdate; di.min = m + '-01'; di.max = mEnd(m) < T ? mEnd(m) : T;
   const cnt = {}; for (const x of c.done) if (x.date === S.kdate) cnt[x.cid] = (cnt[x.cid] || 0) + 1;
   $('#kChores').innerHTML = chores().map(h => `<button data-kc="${esc(h.id)}"${m > cm ? ' disabled' : ''}><b>${esc(h.n)}</b><small class="num">${yen(h.amt)}</small>${cnt[h.id] ? `<i class="kcnt">${cnt[h.id]}</i>` : ''}</button>`).join('')
-    + '<button class="kadd" id="kGoSet">＋ お手伝いを追加</button>';
+    + '<button class="kadd" id="kGoSet">＋ 追加</button>';
   const by = {}; for (const x of c.done) { const b = by[x.n] = by[x.n] || { n: 0, amt: 0 }; b.n++; b.amt += x.amt; }
   $('#kSum').innerHTML = Object.entries(by).sort((a, b) => b[1].amt - a[1].amt).map(([n, b]) => `<div class="fr"><span>${esc(n)}</span><span class="lab">${b.n}回</span><span class="num">${yen(b.amt)}</span></div>`).join('') || '<p class="empty">まだ記録がありません</p>';
   const g = {}; for (const x of [...c.done].sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts)) (g[x.date] = g[x.date] || []).push(x);
@@ -1796,6 +1796,10 @@ function kPay() {
   D.items.push(it); D.kpay.push(p); kSave();
   toast(k.n + ' に ' + yen(c.rest) + ' 支払い、家計簿に記録しました', () => { removeIds([it.id]); p.del = 1; kSave(); });
 }
+
+// 下へスクロールしている間は ＋ を隠す（少しでも上へ戻すと出る）。明細の金額などに重ならないように
+{ let y0 = scrollY; const fab = $('#fab');
+  addEventListener('scroll', () => { const y = scrollY, d = y - y0; if (Math.abs(d) < 6) return; fab.classList.toggle('away', d > 0 && y > 120); y0 = y; }, { passive: true }); }
 
 // ---------- 起動 ----------
 let PERSIST = false, lastDay = today();

@@ -46,15 +46,17 @@
     <div class="h2r"><button class="lnk" id="back">‹ もどる</button><span></span></div>
     <div class="card">
       <h2>👧 こども</h2>
-      <p class="p">左の動物をタップすると、アイコンと色が変わります。毎月決まって渡す「基本のおこづかい」がなければ空欄のままにします。</p>
+      <p class="p">名前の横の金額は「毎月の基本のおこづかい」です（なければ空欄）。動物をタップすると、アイコンと色が変わります。</p>
+      <div class="colh s4"><span></span><span>名前</span><span>毎月の基本</span><span></span></div>
       <div id="kKids"></div>
-      <div class="srow"><input class="inp" id="kN" placeholder="名前" maxlength="10" aria-label="こどもの名前"><input class="inp r" id="kB" inputmode="numeric" placeholder="基本 0円" aria-label="毎月の基本のおこづかい"><button class="x add" id="kAdd" aria-label="こどもを追加">＋</button></div>
+      <div class="srow"><input class="inp" id="kN" placeholder="名前" maxlength="10" aria-label="こどもの名前"><input class="inp r" id="kB" inputmode="numeric" placeholder="0円" aria-label="毎月の基本のおこづかい"><button class="x add" id="kAdd" aria-label="こどもを追加">＋</button></div>
     </div>
     <div class="card">
-      <h2>🧹 お手伝い（1回の金額）</h2>
+      <h2>🧹 お手伝い</h2>
       <p class="p">左の絵をタップすると変えられます。</p>
+      <div class="colh s4"><span></span><span>お手伝い</span><span>1回</span><span></span></div>
       <div id="kCh"></div>
-      <div class="srow"><input class="inp" id="cN" placeholder="例：お皿洗い" maxlength="20" aria-label="お手伝いの名前"><input class="inp r" id="cA" inputmode="numeric" placeholder="金額" aria-label="1回の金額"><button class="x add" id="cAdd" aria-label="お手伝いを追加">＋</button></div>
+      <div class="srow"><input class="inp" id="cN" placeholder="お皿洗い など" maxlength="20" aria-label="お手伝いの名前"><input class="inp r" id="cA" inputmode="numeric" placeholder="金額" aria-label="1回の金額"><button class="x add" id="cAdd" aria-label="お手伝いを追加">＋</button></div>
     </div>
     <div class="card"><h2>📱 タブレット・iPhoneで共有<small id="ysum"></small></h2><div id="syncBox"></div></div>
     <div class="card"><h2>📒 Money Scope（家計簿）と連携<small id="lsum"></small></h2><div id="linkBox"></div></div>

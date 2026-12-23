@@ -396,3 +396,34 @@ button{-webkit-tap-highlight-color:transparent}
 .kgrid button:disabled{opacity:.45}
 .kgrid .kadd{background:none;border:1.5px dashed var(--rule);color:var(--sl);font-weight:600;font-size:14px;text-align:center}
 .kcnt{position:absolute;top:6px;right:8px;min-width:22px;height:22px;border-radius:11px;background:var(--red);color:#fff;font-style:normal;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 6px}
+
+/* 見た目の点検で直したところ（1.15.2） */
+/* 見出し・ボタン・短いラベルは行の長さをそろえ、1〜2文字だけ次の行に落ちないように */
+h1,h2,h3,summary,button,.lab,.pill,label,.flab,small{text-wrap:balance}
+p,li{text-wrap:pretty}
+/* 「名前・金額・×」の行：金額の欄が広すぎて名前が入らなかった */
+.srow{grid-template-columns:minmax(0,1fr) minmax(5.5em,7.5em) 40px}
+#kRecW .h2r{flex-wrap:wrap}
+/* 幅の狭いiPhone（SEなど）では余白を少し詰めて、入力欄に文字が入るように */
+@media (max-width:360px){
+  .pad{padding-left:10px;padding-right:10px}
+  details.grp{padding:0 12px}
+  .card{padding:14px}
+  .inch,.incr{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) 64px 28px;gap:4px}
+  .incr .inp{padding:0 8px}
+  .srow{grid-template-columns:minmax(0,1fr) minmax(4.8em,6em) 36px;gap:6px}
+}
+@media (max-width:360px){.inch,.incr{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr) 74px 26px}}
+/* おこづかいタブの設定：狭い画面では「名前」を1段目、「金額・×」を2段目に */
+@media (max-width:400px){
+  #kKids .srow,#kCh .srow,#kSetG .srow{grid-template-columns:minmax(0,1fr) 36px;grid-template-areas:"n n" "m x";row-gap:6px;padding:8px 0}
+  #kSetG .srow+.srow{border-top:1px solid var(--rule)}
+  #kSetG .srow>input:first-child{grid-area:n}#kSetG .srow>input.r{grid-area:m}#kSetG .srow>button{grid-area:x}
+}
+/* 下へスクロール中は ＋ を隠して、明細の金額などに重ならないように */
+.fab{transition:transform .25s,opacity .25s}
+.fab.away{transform:translateY(90px) scale(.8);opacity:0;pointer-events:none}
+/* 幅の狭いiPhoneでは6つのタブの文字を少し小さく */
+@media (max-width:360px){.tabs button{font-size:10px;letter-spacing:-.04em}.tabs svg{width:22px;height:22px}}
+/* 見直し提案：1行で「…」と切らずに、2行まで表示 */
+.hometip small{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
