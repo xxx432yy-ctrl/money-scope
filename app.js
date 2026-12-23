@@ -1,7 +1,7 @@
 /* Money Scope — 端末内だけで動く家計簿。記録は localStorage（任意で AES-GCM 暗号化）にのみ保存し、外部へは送信しない。 */
 'use strict';
 {
-const VER = '1.14.0';
+const VER = '1.15.0';
 
 // ---------- 小さな道具 ----------
 const $ = s => document.querySelector(s);
@@ -655,7 +655,7 @@ function renderSet() {
   $('#lsum').textContent = KEY ? 'オン' : 'オフ'; $('#lSet').hidden = !!KEY; $('#lChg').hidden = $('#lDel').hidden = !KEY;
   $('#lastbk').textContent = D.lastbk ? md(D.lastbk) : '未保存';
   $('#bkEncNote').textContent = KEY ? 'バックアップは同じパスコードで暗号化されます' : '「ファイル」の「このiPhone内」への保存がおすすめです';
-  $('#where').textContent = '記録はこのiPhone内だけに保存され、外部へは送信されません。' + (PERSIST ? '' : 'ホーム画面に追加して使ってください。');
+  $('#where').textContent = '記録はこの端末内に保存されます（「家族・端末で共有」中は暗号化して共有サーバー経由で同期）。' + (PERSIST ? '' : 'ホーム画面に追加して使ってください。');
   $('#sHh').value = String(D.set.hh || 0); $('#sLines').value = String(D.set.lines || 1);
   const no = Object.entries(D.tips).filter(([, s]) => s.st === 'no' && dnum(today()) - dnum(s.at) < 365);
   $('#tsum').textContent = no.length ? '非表示 ' + no.length + '件' : '';
@@ -1444,7 +1444,7 @@ document.addEventListener('visibilitychange', async () => {
 });
 window.addEventListener('pagehide', () => { if (D) flush(); });
 
-// ---------- 夫婦で共有（自動同期・エンドツーエンド暗号化） ----------
+// ---------- 家族・端末で共有（自動同期・エンドツーエンド暗号化） ----------
 // 共有サーバーが受け取るのは、この端末で暗号化したデータだけ。暗号の鍵は招待コードの中にしかなく、サーバーには送らない。
 // 記録・固定費などは1件ずつ「新しく変更したほうが勝つ」方式で合流する。端末ごとの設定（ロックまでの時間・バックアップ日）は共有しない。
 const SYNC_URL = 'https://money-scope-sync.xxx-432-yy.workers.dev';
@@ -1621,8 +1621,8 @@ function renderSync() {
   $('#ysum').textContent = !s ? '' : s.st === 'pending' ? '許可待ち' : s.st === 'gone' ? '終了' : pend.length ? '許可待ち ' + pend.length : SY.members.filter(m => m.st === 'ok').length + '台で共有中';
   if (box.contains(document.activeElement) && document.activeElement.matches('input,textarea')) return;
   if (!s) {
-    box.innerHTML = `<p class="p">相手のiPhoneと同じ家計簿を見て、どちらからでも記録できます。記録はこのiPhoneで暗号化してから送るため、共有サーバーにも運営者にも中身は見えません。</p>
-      <label class="flab" for="yName">この端末の名前</label><input class="inp" id="yName" maxlength="20" placeholder="例：夫のiPhone">
+    box.innerHTML = `<p class="p">iPhoneやタブレットなど、ほかの端末と同じ家計簿・おこづかいを見て、どの端末からでも記録できます（10秒ほどで反映）。記録はこの端末で暗号化してから送るため、共有サーバーにも運営者にも中身は見えません。</p>
+      <label class="flab" for="yName">この端末の名前</label><input class="inp" id="yName" maxlength="20" placeholder="例：パパのiPhone、リビングのタブレット">
       <div class="brow">${SY.joinOpen ? '' : '<button class="btn red" id="yCreate">共有を始める</button>'}<button class="btn" id="yJoinOpen">${SY.joinOpen ? '閉じる' : '招待コードで参加'}</button></div>
       <div id="yJoin" ${SY.joinOpen ? '' : 'hidden'}><label class="flab" for="yCode">招待コード</label><textarea class="inp ycode" id="yCode" rows="3" placeholder="相手から届いた MS1- で始まるコード"></textarea>
       <div class="brow"><button class="btn sm" id="yPaste">貼り付け</button></div>
@@ -1630,14 +1630,14 @@ function renderSync() {
       <button class="btn red" id="yJoinGo">参加をリクエスト</button><p class="p">相手が許可すると共有が始まります。</p></div>`;
     return;
   }
-  if (s.st === 'pending') { box.innerHTML = `<p class="p"><b>相手の許可を待っています</b><br>相手のiPhoneで「設定 → 夫婦で共有」を開くと、許可のボタンが出ます。</p><div class="brow"><button class="btn sm" id="yCheck">確認する</button><button class="btn sm" id="yLeave">取り消す</button></div>`; return; }
+  if (s.st === 'pending') { box.innerHTML = `<p class="p"><b>相手の許可を待っています</b><br>共有を始めた端末で「設定 → 家族・端末で共有」を開くと、許可のボタンが出ます。</p><div class="brow"><button class="btn sm" id="yCheck">確認する</button><button class="btn sm" id="yLeave">取り消す</button></div>`; return; }
   if (s.st === 'gone') { box.innerHTML = `<p class="p">共有は終了しました。これまでの記録はこの端末に残っています。</p><button class="btn sm" id="yForget">閉じる</button>`; return; }
   const st = SY.err === 'offline' ? 'オフライン（つながったら送ります）' : SY.err ? '同期できませんでした（あとでもう一度試します）' : SY.last ? '同期済み ' + new Date(SY.last).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' }) : '同期中…';
   const ago = t => { const m = Math.round((Date.now() - t) / 60e3); return m < 2 ? '今' : m < 60 ? m + '分前' : m < 1440 ? Math.round(m / 60) + '時間前' : Math.round(m / 1440) + '日前'; };
   box.innerHTML = `<p class="ystat ${SY.err ? 'exp' : ''}">${st}${s.q.length ? ' · 未送信 ' + s.q.length + '件' : ''}</p>
     <div class="ymem">${SY.members.map(m => `<div class="fr"><span>${esc(m.name)}${m.id === s.id ? '<small>この端末</small>' : m.st === 'pending' ? '<small class="exp">参加を希望しています</small>' : `<small>最終 ${ago(m.seen)}</small>`}</span><span></span><span>${m.id === s.id ? '' : m.st === 'pending' ? `<button class="btn sm red" data-yok="${esc(m.id)}">許可</button><button class="btn sm" data-yrm="${esc(m.id)}">断る</button>` : `<button class="btn sm" data-yrm="${esc(m.id)}">外す</button>`}</span></div>`).join('')}</div>
     ${SY.invite && SY.invite.exp > Date.now() ? `<label class="flab" for="yInv">招待コード（24時間有効・1回だけ使えます）</label><textarea class="inp ycode" id="yInv" rows="3" readonly>${SY.invite.code}</textarea>
-      <div class="brow"><button class="btn sm" id="yCopy">コピー</button>${navigator.share ? '<button class="btn sm" id="yShare">送る</button>' : ''}</div><p class="p">AirDropやメッセージで相手だけに送ってください。相手が参加をリクエストすると、ここに「許可」ボタンが出ます。</p>`
+      <div class="brow"><button class="btn sm" id="yCopy">コピー</button>${navigator.share ? '<button class="btn sm" id="yShare">送る</button>' : ''}</div><p class="p">AirDrop・メッセージ・LINEなどで、参加させる端末だけに送ってください。相手が参加をリクエストすると、ここに「許可」ボタンが出ます。</p>`
       : `<div class="brow"><button class="btn" id="yInvite">相手を招待</button></div>`}
     <div class="brow"><button class="btn sm dan" id="yLeave">この端末の共有をやめる</button></div>
     <p class="p">外した端末や共有をやめた端末には、それ以降の記録は届きません。</p>`;
@@ -1662,7 +1662,7 @@ $('#syncBox').addEventListener('click', async e => {
     if (t.id === 'yCheck') { await syTick(true); return done(); }
     if (t.id === 'yInvite') { await syInvite(); return done(); }
     if (t.id === 'yCopy') { try { await navigator.clipboard.writeText(SY.invite.code); toast('コピーしました'); } catch (_) { $('#yInv').select(); toast('長押ししてコピーしてください'); } return done(); }
-    if (t.id === 'yShare') { await navigator.share({ text: 'Money Scope の招待コード（アプリの「設定 → 夫婦で共有 → 招待コードで参加」に貼り付けてください）\n' + SY.invite.code }).catch(() => {}); return done(); }
+    if (t.id === 'yShare') { await navigator.share({ text: 'Money Scope の招待コード（アプリの「設定 → 家族・端末で共有 → 招待コードで参加」に貼り付けてください）\n' + SY.invite.code }).catch(() => {}); return done(); }
     if (t.id === 'yLeave') { if (!confirm(syS().st === 'pending' ? '参加のリクエストを取り消しますか？' : 'この端末の共有をやめますか？\nこれまでの記録はこの端末に残ります。')) return done(); await syLeave(); toast('共有をやめました'); return done(); }
     if (t.id === 'yForget') { delete D._sync; SY.members = []; await flush(); return done(); }
     if (t.dataset.yok) { await syApi('approve', { id: t.dataset.yok }); toast('許可しました'); await syTick(true); return done(); }

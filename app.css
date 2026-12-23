@@ -8,6 +8,8 @@
   --bg:light-dark(#f2f3f5,#000);--card:light-dark(#fff,#1c1c1e);--ink:light-dark(#111418,#f2f4f6);--mute:light-dark(#6b7480,#98a2ad);
   --rule:light-dark(#e6e9ed,#2c2f33);--red:light-dark(#d9140e,#ff6359);--sl:light-dark(#2e6f8e,#6fb3d6);--ok:light-dark(#1f8a5b,#4cd38f);
   --pn:light-dark(#eef1f4,#2a2d31);--sh:light-dark(0 1px 2px rgb(16 24 40/.06),none)}
+/* light-dark() が使えない少し古いブラウザ（Fireタブレットの古いSilkなど）向けの明るい配色 */
+@supports not (color:light-dark(#000,#fff)){:root{--bg:#f2f3f5;--card:#fff;--ink:#111418;--mute:#6b7480;--rule:#e6e9ed;--red:#d9140e;--sl:#2e6f8e;--ok:#1f8a5b;--pn:#eef1f4;--sh:0 1px 2px rgb(16 24 40/.06)}}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0}
