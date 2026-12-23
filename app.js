@@ -1,7 +1,7 @@
 /* Money Scope — 端末内だけで動く家計簿。記録は localStorage（任意で AES-GCM 暗号化）にのみ保存し、外部へは送信しない。 */
 'use strict';
 {
-const VER = '1.15.2';
+const VER = '1.16.0';
 
 // ---------- 小さな道具 ----------
 const $ = s => document.querySelector(s);
@@ -69,6 +69,7 @@ function normalize(d) {
   for (const k of ['items', 'fixed', 'presets', 'rules', 'wish', 'seen', 'kids', 'chores', 'kdone', 'kpay']) if (!Array.isArray(o[k])) o[k] = [];
   for (const k of ['fixedDone', 'memo', 'csvMaps', 'tips', 'pcat']) if (!o[k] || typeof o[k] !== 'object' || Array.isArray(o[k])) o[k] = {};
   if (o._sync && (typeof o._sync !== 'object' || !o._sync.room)) delete o._sync;
+  if (o.kroom && (typeof o.kroom !== 'object' || !o.kroom.room || !o.kroom.sec || !o.kroom.tk || !o.kroom.id)) o.kroom = null;
   if (o._sync) { const y = o._sync; for (const k of ['h', 't']) if (!y[k] || typeof y[k] !== 'object') y[k] = {}; if (!Array.isArray(y.q)) y.q = []; y.seq = Number(y.seq) || 0; }
   if (!o.started && o.items.length) o.started = o.items.reduce((m, x) => x.date < m ? x.date : m, o.items[0].date);
   o.items = o.items.filter(x => x && /^\d{4}-\d{2}-\d{2}$/.test(x.date)).map(x => ({ ...x, id: String(x.id || newId()), t: x.t === 'i' ? 'i' : 'e', amt: Math.abs(Number(x.amt)) || 0, cat: String(x.cat || 'その他') }));
@@ -1021,7 +1022,7 @@ async function saveFile(name, text, type) {
 $('#dlcsv').addEventListener('click', () => saveFile('moneyscope-' + today() + '.csv', csv(), 'text/csv'));
 $('#dljson').addEventListener('click', async () => {
   const body = { v: 2, app: 'moneyscope', saved: today() };
-  const snap = { ...D, lastbk: today(), _sync: undefined };
+  const snap = { ...D, lastbk: today(), _sync: undefined, kroom: undefined, _ks: undefined };
   if (KEY) body.enc = await encrypt(KEY, SALT, JSON.stringify(snap)); else body.data = snap;
   if (await saveFile('moneyscope-backup-' + today() + '.json', JSON.stringify(body), 'application/json')) { D.lastbk = today(); save(); renderSet(); }
 });
@@ -1045,8 +1046,8 @@ $('#rsb').addEventListener('click', async () => {
   if (!data) return toast('バックアップの形式が正しくありません');
   pending = null; $('#rsb').hidden = true; $('#rsPinW').hidden = true;
   if (D._sync && D._sync.st === 'ok' && !confirm('共有中です。復元した内容は相手の端末にも反映されます。続けますか？')) return;
-  const keep = D._sync; delete data._sync;
-  D = normalize(data); if (keep) D._sync = keep; S.sample = !D.items.length; applyFixed(); save(); render(); toast('復元しました');
+  const keep = D._sync, kr = D.kroom, kst = D._ks; delete data._sync;
+  D = normalize(data); if (keep) D._sync = keep; D.kroom = kr || null; if (kst) D._ks = kst; S.sample = !D.items.length; applyFixed(); save(); render(); toast('復元しました');
 });
 
 // ---------- 取り込み（通知・受信箱・CSV） ----------
@@ -1453,7 +1454,8 @@ const SY = { key: null, keyFor: '', ticking: false, last: 0, err: '', members: [
 const SY_ARR = { i: 'items', f: 'fixed', p: 'presets', w: 'wish', kc: 'kids', kh: 'chores', kd: 'kdone', kp: 'kpay' };
 // おこづかいの記録は消さずに del を付ける。古い版の端末が送ってくる「消した」は無視する（古い版はこの記録を知らないため）
 const SY_KEEP = new Set(['kc', 'kh', 'kd', 'kp']);
-const SY_OBJ = ['rules', 'memo', 'tips', 'pcat', 'csvMaps', 'seen', 'onboarded', 'started'];
+// kroom：こども用タブレットとつなぐ鍵（家族の Money Scope で共有する）
+const SY_OBJ = ['rules', 'memo', 'tips', 'pcat', 'csvMaps', 'seen', 'onboarded', 'started', 'kroom'];
 const u64 = u => b64(u).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const d64 = s => ub64(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4));
 const rnd = n => u64(crypto.getRandomValues(new Uint8Array(n)));
@@ -1721,7 +1723,7 @@ function renderKid() {
   const hero = $('#kHero');
   if (!ks.length) {
     hero.innerHTML = '<h2>お手伝いでおこづかい</h2><p class="p">お手伝いをしたらタップして記録 → 月末に合計を支払うと、家計簿に支出として記録されます。</p><p class="p">まず、こどもの名前を登録してください。</p><button class="btn red" id="kStart">こどもを登録する</button>';
-    $('#kSetG').open = true; renderKidSet(); return;
+    $('#kSetG').open = true; renderKidSet(); renderKidLink(); return;
   }
   const k = kidOf(S.kid), c = kCalc(k, m), cm = mk(T), ended = m < cm, isLast = m === cm && dnum(mEnd(m)) - dnum(T) <= 2;
   const st = c.due === 0 ? '' : c.rest <= 0 ? '<span class="pill good">支払い済み</span>' : c.paid ? `<span class="pill bad">追加分 ${yen(c.rest)} が未払い</span>` : ended ? '<span class="pill bad">未払い</span>' : '';
@@ -1742,13 +1744,13 @@ function renderKid() {
   const g = {}; for (const x of [...c.done].sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts)) (g[x.date] = g[x.date] || []).push(x);
   $('#kLog').innerHTML = Object.keys(g).map(d => `<div class="day"><span>${dlabel(d)}</span><span class="num">${yen(g[d].reduce((s, x) => s + x.amt, 0))}</span></div>`
     + g[d].map(x => `<div class="fr"><span>${esc(x.n)}</span><span class="num">${yen(x.amt)}</span><button class="x" data-kx="${esc(x.id)}" aria-label="${esc(x.n)}の記録を取り消す">×</button></div>`).join('')).join('') || '<p class="empty">お手伝いをしたら上のボタンをタップ</p>';
-  renderKidSet();
+  renderKidSet(); renderKidLink();
 }
 function renderKidSet() {
   $('#kKids').innerHTML = kids().map(k => `<div class="srow"><input class="inp" data-kn="${esc(k.id)}" value="${esc(k.n)}" maxlength="10" aria-label="名前"><input class="inp r num" inputmode="numeric" data-kb="${esc(k.id)}" value="${k.base ? k.base.toLocaleString('ja-JP') : ''}" placeholder="基本 0円" aria-label="${esc(k.n)}の基本のおこづかい"><button class="x" data-kd="${esc(k.id)}" aria-label="${esc(k.n)}を削除">×</button></div>`).join('');
   $('#kCh').innerHTML = chores().map(h => `<div class="srow"><input class="inp" data-hn="${esc(h.id)}" value="${esc(h.n)}" maxlength="20" aria-label="お手伝いの名前"><input class="inp r num" inputmode="numeric" data-ha="${esc(h.id)}" value="${h.amt.toLocaleString('ja-JP')}" aria-label="${esc(h.n)}の金額"><button class="x" data-hd="${esc(h.id)}" aria-label="${esc(h.n)}を削除">×</button></div>`).join('') || '<p class="p">まだありません</p>';
 }
-const kSave = () => { save(); renderKid(); };
+const kSave = () => { save(); renderKid(); ksLater(); };
 $('#kSel').addEventListener('click', e => { const b = e.target.closest('[data-ks]'); if (b) { S.kid = b.dataset.ks; renderKid(); } });
 $('#kDate').addEventListener('change', e => { if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value) && e.target.value <= today()) { S.kdate = e.target.value; S.km = mk(S.kdate); render(); } });
 $('#v-kid').addEventListener('click', e => {
@@ -1796,6 +1798,152 @@ function kPay() {
   D.items.push(it); D.kpay.push(p); kSave();
   toast(k.n + ' に ' + yen(c.rest) + ' 支払い、家計簿に記録しました', () => { removeIds([it.id]); p.del = 1; kSave(); });
 }
+
+// ---------- こども用タブレット（おこづかいアプリ）とつなぐ ----------
+// Money Scope が家計簿とは別の「こども用の共有」を作り、タブレットを招待する。鍵が別なので、タブレットに家計簿の中身は渡らない。
+// 送る：こども・お手伝い・記録・支払い（設定・支払い・取り消しは Money Scope だけで行う）。受け取る：お手伝いの記録（d:）だけ。
+// D.kroom（鍵）は家族の Money Scope どうしで共有する。D._ks（どこまで同期したか）は端末ごとで共有しない。
+const KS_INFO = 'okozukai-sync-v1';
+const KS = { key: null, keyFor: '', ticking: false, err: '', last: 0, members: [], invite: null, timer: null };
+async function ksKey(c) {
+  if (KS.key && KS.keyFor === c.sec) return KS.key;
+  const base = await crypto.subtle.importKey('raw', d64(c.sec), 'HKDF', false, ['deriveKey']);
+  KS.key = await crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: new TextEncoder().encode(KS_INFO) }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  KS.keyFor = c.sec; return KS.key;
+}
+async function ksSeal(c, obj) {
+  let b = new TextEncoder().encode(JSON.stringify(obj)), z = 'p';
+  if (self.CompressionStream) { b = await zip(b, new CompressionStream('gzip')); z = 'z'; }
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(c.room) }, await ksKey(c), b);
+  return z + '.' + u64(iv) + '.' + u64(new Uint8Array(ct));
+}
+async function ksUnseal(c, s) {
+  const [z, iv, ct] = String(s).split('.');
+  let b = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: d64(iv), additionalData: new TextEncoder().encode(c.room) }, await ksKey(c), d64(ct)));
+  if (z === 'z') b = await zip(b, new DecompressionStream('gzip'));
+  return JSON.parse(new TextDecoder().decode(b));
+}
+async function ksApi(c, act, body, method) {
+  const m = method || (body ? 'POST' : 'GET');
+  const r = await fetch(SYNC_URL + '/v1/r/' + c.room + '/' + act + (m === 'GET' && body ? '?' + new URLSearchParams(body) : ''), {
+    method: m, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer',
+    headers: { authorization: 'Bearer ' + c.tk, ...(m !== 'GET' ? { 'content-type': 'application/json' } : {}) },
+    body: m !== 'GET' ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(j.e || 'http'); e.code = j.e; e.status = r.status; throw e; }
+  return j;
+}
+// タブレットに見せる内容。家計簿の明細を消した支払いは「取り消し」として送る
+function ksUnits() {
+  const u = {}, ids = new Set(D.items.map(i => i.id));
+  for (const x of D.kids) u['k:' + x.id] = x;
+  for (const x of D.chores) u['c:' + x.id] = x;
+  for (const x of D.kdone) u['d:' + x.id] = x;
+  for (const x of D.kpay) u['p:' + x.id] = ids.has(x.iid) || x.del ? x : { ...x, del: 1 };
+  return u;
+}
+function ksState() {
+  const c = D && D.kroom; if (!c) return null;
+  if (!D._ks || D._ks.room !== c.room) D._ks = { room: c.room, seq: 0, h: {}, t: {}, q: [] };
+  return D._ks;
+}
+function ksApply(s, k, v, t, gone) {
+  if (!k.startsWith('d:') || !v || typeof v !== 'object' || !/^\d{4}-\d{2}-\d{2}$/.test(v.date)) return 0;
+  v = { ...v, id: k.slice(2), amt: Math.max(0, Number(v.amt) || 0) };
+  const lt = s.t[k] || 0, h = fnv(JSON.stringify(v));
+  if (lt > t || (lt === t && (s.h[k] || '') >= h)) return 0;
+  const j = D.kdone.findIndex(x => x.id === v.id); if (j >= 0) D.kdone[j] = v; else D.kdone.push(v);
+  s.t[k] = t; s.h[k] = h; gone.add(k); return 1;
+}
+function ksCollect(s) {
+  const u = ksUnits(), now = Date.now(); let n = 0;
+  for (const k in u) { const h = fnv(JSON.stringify(u[k])); if (s.h[k] !== h) { s.h[k] = h; s.q = s.q.filter(o => o.k !== k); s.q.push({ k, v: u[k], t: now }); s.t[k] = now; n++; } }
+  return n;
+}
+async function ksTick(force) {
+  const c = D && D.kroom; if (!c || KS.ticking || (document.hidden && !force)) return;
+  const s = ksState(); KS.ticking = true; let n = 0;
+  try {
+    const gone = new Set(); let more = true, r;
+    while (more) {
+      r = await ksApi(c, 'pull', { after: s.seq }, 'GET');
+      if (r.snap) { const o = await ksUnseal(c, r.snap.ct); for (const k in o.t) n += ksApply(s, k, o.u[k], o.t[k], gone); s.seq = r.snap.seq; }
+      for (const op of r.ops) { const o = await ksUnseal(c, op.ct); if (o.d !== c.id) for (const x of o.ops) n += ksApply(s, x.k, x.v, x.t, gone); s.seq = op.seq; }
+      more = r.ops.length >= 200;
+    }
+    if (gone.size) s.q = s.q.filter(o => !gone.has(o.k));
+    KS.members = await Promise.all(r.members.filter(m => m.id !== c.id).map(async m => ({ ...m, name: await ksUnseal(c, m.nm).catch(() => '（名前を読めません）') })));
+    ksCollect(s);
+    while (s.q.length) { const batch = s.q.slice(0, 300); await ksApi(c, 'push', { ct: await ksSeal(c, { d: c.id, ops: batch }) }); const sent = new Set(batch); s.q = s.q.filter(o => !sent.has(o)); }
+    if (r.head - r.since > 300 && s.seq === r.head) { const ct = await ksSeal(c, { u: ksUnits(), t: s.t }); if (ct.length < 1.9e6) await ksApi(c, 'snap', { seq: s.seq, ct }, 'PUT').catch(() => {}); }
+    KS.err = ''; KS.last = Date.now();
+  } catch (e) {
+    if (e.status === 401) { D.kroom = null; delete D._ks; KS.members = []; n++; toast('こども用タブレットとのつながりが終わりました'); }
+    else KS.err = navigator.onLine === false ? 'offline' : 'error';
+  } finally {
+    KS.ticking = false; save();
+    if (S.view === 'kid') { if (n) renderKid(); else renderKidLink(); }
+    else if (n && S.view === 'home') render();
+  }
+}
+const kAgo = t => { const m = Math.round((Date.now() - t) / 60e3); return m < 2 ? '今' : m < 60 ? m + '分前' : m < 1440 ? Math.round(m / 60) + '時間前' : Math.round(m / 1440) + '日前'; };
+const ksLater = () => { clearTimeout(KS.timer); KS.timer = setTimeout(() => ksTick(true), 800); };
+setInterval(() => ksTick(), 12e3);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && D) ksTick(true); });
+async function ksCreate() {
+  const c = { room: rnd(16), sec: rnd(32), tk: rnd(32), id: rnd(9) };
+  await ksApi(c, 'create', { tk: c.tk, id: c.id, nm: await ksSeal(c, 'Money Scope') });
+  const s = { room: c.room, seq: 0, h: {}, t: {}, q: [] }, u = ksUnits(), now = Date.now();
+  for (const k in u) { s.h[k] = fnv(JSON.stringify(u[k])); s.t[k] = now; }
+  await ksApi(c, 'snap', { seq: 0, ct: await ksSeal(c, { u, t: s.t }) }, 'PUT');
+  D.kroom = c; D._ks = s; save();
+}
+async function ksInvite() { const c = D.kroom, inv = rnd(32); await ksApi(c, 'invite', { inv }); KS.invite = { code: 'OK1-' + c.room + c.sec + inv, exp: Date.now() + 24 * 3600e3 }; }
+function renderKidLink() {
+  const g = $('#kTabG'), box = $('#kTab'); if (!g) return;
+  g.hidden = !SYNC_ON; if (!SYNC_ON) return;
+  const c = D.kroom, pend = KS.members.filter(m => m.st === 'pending'), ok = KS.members.filter(m => m.st === 'ok');
+  $('#kTabS').textContent = !c ? '' : pend.length ? '許可待ち ' + pend.length : ok.length ? ok.length + '台とつながっています' : 'タブレット待ち';
+  if (pend.length) g.open = true;
+  if (box.contains(document.activeElement) && document.activeElement.matches('input,textarea')) return;
+  if (!c) {
+    box.innerHTML = `<p class="p">こどもが使うタブレットに「おこづかい」アプリを置くと、こどもはお手伝いをタップして記録し、今月のおこづかいを見られます。</p>
+      <p class="p">こども・お手伝い・金額の設定、支払い、記録の取り消しは、この Money Scope だけで行います。タブレットに家計簿の中身は送りません。</p>
+      <div class="brow"><button class="btn red" id="ksStart">タブレットを招待</button></div>`;
+    return;
+  }
+  const st = KS.err === 'offline' ? 'オフライン（つながったら同期します）' : KS.err ? '同期できませんでした（あとでもう一度試します）' : KS.last ? '同期済み ' + new Date(KS.last).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' }) : '同期中…';
+  box.innerHTML = `<p class="p ${KS.err ? 'exp' : ''}">${st}</p>
+    <div>${KS.members.map(m => `<div class="fr"><span>${esc(m.name)}${m.st === 'pending' ? '<small class="exp">つなぐのを希望しています</small>' : `<small>最終 ${kAgo(m.seen)}</small>`}</span><span></span><span class="nw">${m.st === 'pending' ? `<button class="btn sm red" data-kok="${esc(m.id)}">許可</button> <button class="btn sm" data-krm="${esc(m.id)}">断る</button>` : `<button class="btn sm" data-krm="${esc(m.id)}">外す</button>`}</span></div>`).join('') || '<p class="p">まだタブレットはつながっていません。</p>'}</div>
+    ${KS.invite && KS.invite.exp > Date.now() ? `<label class="flab" for="ksInv">招待コード（24時間有効・1回だけ使えます）</label><textarea class="inp" id="ksInv" rows="3" readonly>${KS.invite.code}</textarea>
+      <div class="brow"><button class="btn sm" id="ksCopy">コピー</button>${navigator.share ? '<button class="btn sm" id="ksShare">送る</button>' : ''}</div>
+      <p class="p">タブレットで「おこづかい」アプリの設定を開き、このコードを貼り付けて「つなぐ」を押します。このあと、ここに出る「許可」を押してください。</p>`
+      : '<div class="brow"><button class="btn" id="ksInvite">タブレットを招待</button></div>'}
+    <div class="brow"><button class="btn sm dan" id="ksStop">タブレットとつなぐのをやめる</button></div>`;
+}
+$('#kTab').addEventListener('click', async e => {
+  const t = e.target.closest('button'); if (!t || t.disabled) return;
+  t.disabled = true;
+  try {
+    if (t.id === 'ksStart') { await ksCreate(); await ksInvite(); toast('招待コードを出しました。タブレットに送ってください'); }
+    if (t.id === 'ksInvite') await ksInvite();
+    if (t.id === 'ksCopy') { try { await navigator.clipboard.writeText(KS.invite.code); toast('コピーしました'); } catch (_) { $('#ksInv').select(); toast('長押ししてコピーしてください'); } }
+    if (t.id === 'ksShare') await navigator.share({ text: 'おこづかいアプリの招待コード（タブレットの「おこづかい」アプリの設定に貼り付けてください）\n' + KS.invite.code }).catch(() => {});
+    if (t.dataset.kok) { await ksApi(D.kroom, 'approve', { id: t.dataset.kok }); toast('許可しました'); await ksTick(true); }
+    if (t.dataset.krm) {
+      const m = KS.members.find(x => x.id === t.dataset.krm);
+      if (confirm((m ? m.name : 'このタブレット') + (m && m.st === 'pending' ? ' を断りますか？' : ' のつながりを外しますか？\nタブレットのこれまでの記録は Money Scope に残ります。'))) { await ksApi(D.kroom, 'remove', { id: t.dataset.krm }); await ksTick(true); }
+    }
+    if (t.id === 'ksStop' && confirm('こども用タブレットとつなぐのをやめますか？\nつながっているタブレットはすべて外れます。これまでの記録は Money Scope に残ります。')) {
+      const c = D.kroom; await ksTick(true);
+      for (const m of KS.members) await ksApi(c, 'remove', { id: m.id }).catch(() => {});
+      await ksApi(c, 'leave', {}).catch(() => {});
+      D.kroom = null; delete D._ks; KS.members = []; KS.invite = null; save(); toast('タブレットとつなぐのをやめました');
+    }
+  } catch (_) { toast('通信できませんでした。あとでもう一度お試しください'); }
+  t.disabled = false; renderKidLink();
+});
 
 // 下へスクロールしている間は ＋ を隠す（少しでも上へ戻すと出る）。明細の金額などに重ならないように
 { let y0 = scrollY; const fab = $('#fab');

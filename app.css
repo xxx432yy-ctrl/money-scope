@@ -427,3 +427,4 @@ p,li{text-wrap:pretty}
 @media (max-width:360px){.tabs button{font-size:10px;letter-spacing:-.04em}.tabs svg{width:22px;height:22px}}
 /* 見直し提案：1行で「…」と切らずに、2行まで表示 */
 .hometip small{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
+.nw{white-space:nowrap}
