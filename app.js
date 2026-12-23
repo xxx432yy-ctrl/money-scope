@@ -1821,7 +1821,7 @@ function kPay(sv = 0, iv = 0) {
 // ---------- 3つのびん（つかう・ためる・ふやす）とおみせ：計算（Money Scope とこども用アプリで同じ） ----------
 // 記録：bank {id, kid, jar:'s'(ためる)|'i'(ふやす), amt(入れたら+・出したら−), date, ts, memo, pid(支払いと一緒に入れた分)}
 // ・ためる：月末にあるお金に、保護者が決めた利息（1か月あたり％、kid.rh=[{m, r}]）がつく
-// ・ふやす：その月のはじめにあったお金が、S&P500（アメリカの大きな会社の株）の月の変化と同じだけ増えたり減ったりする
+// ・ふやす：その月のはじめにあったお金が、株価指数（index.json。いまは日経平均）の月の変化と同じだけ増えたり減ったりする
 // ・利息・増減は記録として保存せず、記録と株価データから毎回計算する（どの端末でも同じ結果になる）
 const rateFor = (k, m) => { let r = 0; for (const e of [...(Array.isArray(k.rh) ? k.rh : [])].sort((a, b) => String(a.m).localeCompare(String(b.m)))) if (e.m <= m) r = Math.max(0, Number(e.r) || 0); return r; };
 function jarCalc(k, bank, idx, payOk) {
@@ -1848,16 +1848,16 @@ function shopCalc(kid, shop, m) {
   return { es, sale, cost, prof: sale - cost, wait: es.filter(x => !x.ok).length };
 }
 // 株価データ（同じサイトの okozukai/index.json。毎月 GitHub Actions で更新）
-const IDX = { m: null, label: 'アメリカの大きな会社の株（S&P500）', t: 0 };
-function idxLoad(key) { try { const d = JSON.parse(localStorage.getItem(key) || 'null'); if (d && d.m) { IDX.m = d.m; IDX.label = d.label || IDX.label; } } catch (_) {} }
+const IDX = { m: null, label: '日経平均株価', kid: 'にほんの かいしゃの かぶ（にっけいへいきん）', t: 0 };
+function idxLoad(key) { try { const d = JSON.parse(localStorage.getItem(key) || 'null'); if (d && d.m) { IDX.m = d.m; IDX.label = d.label || IDX.label; IDX.kid = d.kid || IDX.kid; } } catch (_) {} }
 async function idxFetch(url, key, after) {
   if (Date.now() - IDX.t < 6 * 3600e3) return; IDX.t = Date.now();
   try {
     const r = await fetch(url + '?d=' + today(), { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' }); if (!r.ok) return;
     const d = await r.json(); if (!d || typeof d.m !== 'object') return;
     const m = {}; for (const [k, v] of Object.entries(d.m)) if (/^\d{4}-\d{2}$/.test(k) && Number(v) > 0) m[k] = Number(v);
-    const ch = JSON.stringify(m) !== JSON.stringify(IDX.m || {}); IDX.m = m; IDX.label = typeof d.label === 'string' ? d.label.slice(0, 40) : IDX.label;
-    try { localStorage.setItem(key, JSON.stringify({ m, label: IDX.label })); } catch (_) {}
+    const ch = JSON.stringify(m) !== JSON.stringify(IDX.m || {}); IDX.m = m; IDX.label = typeof d.label === 'string' ? d.label.slice(0, 40) : IDX.label; IDX.kid = typeof d.kid === 'string' ? d.kid.slice(0, 40) : IDX.kid;
+    try { localStorage.setItem(key, JSON.stringify({ m, label: IDX.label, kid: IDX.kid })); } catch (_) {}
     if (ch && after) after();
   } catch (_) {}
 }
@@ -1875,7 +1875,7 @@ function renderKidJar() {
   const keep = { amt: $('#jAmt') ? $('#jAmt').value : '', memo: $('#jMemo') ? $('#jMemo').value : '', jar: $('#jJar') ? $('#jJar').value : 's', dir: $('#jDir') ? $('#jDir').value : '1', open: $('#jSetG') ? $('#jSetG').open : false };
   el.innerHTML = `<h2>${k.av} ${esc(k.n)}のびん（ためる・ふやす）</h2>
     <div class="eq"><span>${K_PIG} ためる（利息 ${r ? '月' + r + '%' : 'なし'}）</span><span class="num">${yen(J.s)}</span><span>📈 ふやす（入れた額 ${yen(J.put)}）</span><span class="num ${J.i > J.put ? 'good' : J.i < J.put ? 'exp' : ''}">${yen(J.i)}</span>${g.amt ? `<span>🎯 目標：${esc(g.em || '🎁')} ${esc(g.n || '')}</span><span class="num">${yen(g.amt)}</span>` : ''}</div>
-    <p class="p">つかう分は現金で渡し、ためる・ふやすに入れた分をここに記録します（お金はおうちで保管）。利息と、ふやすびんの増減（S&P500の月の変化）は、アプリが毎月計算します。</p>
+    <p class="p">つかう分は現金で渡し、ためる・ふやすに入れた分をここに記録します（お金はおうちで保管）。利息と、ふやすびんの増減（${esc(IDX.label)}の月平均の変化${/日経/.test(IDX.label) ? '。出典：日本経済新聞社、FRED 経由' : ''}）は、アプリが毎月計算します。</p>
     <span class="flab">びんに入れる・出す</span>
     <div class="jrow"><select class="inp" id="jJar" aria-label="びん"><option value="s">ためる（貯金箱）</option><option value="i">ふやす（株）</option></select><select class="inp" id="jDir" aria-label="入れる・出す"><option value="1">入れた</option><option value="-1">出した</option></select><input class="inp r" id="jAmt" inputmode="numeric" placeholder="金額" aria-label="金額"><button class="btn sm red" id="jAdd">記録</button></div>
     <input class="inp" id="jMemo" maxlength="20" placeholder="メモ（例：お年玉）" aria-label="メモ" style="margin-top:8px">

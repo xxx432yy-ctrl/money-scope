@@ -214,7 +214,7 @@ body.hastabs{padding-bottom:calc(110px + env(safe-area-inset-bottom,0px))}
 .tabs button[aria-current=page] span{transform:scale(1.15)}
 @media (min-width:900px){.tabs{max-width:720px;margin:0 auto;bottom:12px;border-radius:24px;left:12px;right:12px}}
 body.hastabs #toast{bottom:calc(96px + env(safe-area-inset-bottom,0px))}
-#due{flex-direction:row-reverse}
+#due .btn{order:2;margin-left:auto}
 #due .btn{flex:none}
 /* びん */
 .jar .bank{margin:4px 0 8px}
@@ -289,3 +289,8 @@ body{word-break:keep-all;overflow-wrap:anywhere}
 .kic{width:1.15em;height:1.15em;display:inline-block;vertical-align:-.22em;flex:none}
 .tabs .kic{width:30px;height:30px;vertical-align:middle}
 .jem .kic,.be .kic,.pa .kic{width:1em;height:1em;vertical-align:middle}
+.trio{white-space:nowrap;margin-right:.2em}
+.kic{width:1.35em;height:1.35em;vertical-align:-.3em}
+.jem .kic,.be .kic,.pa .kic{width:1.2em;height:1.2em}
+.tabs .kic{width:34px;height:34px}
+@media (max-width:400px){.seg button{font-size:14px;padding:4px 6px;line-height:1.35}}

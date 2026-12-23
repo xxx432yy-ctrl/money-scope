@@ -138,7 +138,7 @@ function renderMain() {
     ${stars ? `<div class="stars" aria-label="お手伝い ${c.done.length}回">${stars}</div>` : ''}
     <div class="eq"><span>基本のおこづかい</span><span class="num">${yen(c.base)}</span><span>お手伝い ${c.done.length}回</span><span class="num">${yen(c.work)}</span>${c.paid ? `<span>もらった</span><span class="num">−${yen(c.paid)}</span>` : ''}<span class="tot">${c.paid ? 'これからもらう' : '合計'}</span><span class="num tot">${yen(Math.max(0, c.paid ? c.rest : c.due))}</span></div>
     ${pays ? `<div class="pays">${pays}</div>` : ''}
-    <p class="p">${msg}</p>${c.rest > 0 && m <= cm && (ended || dnum(mEnd(m)) - dnum(T) <= 2) ? '<div class="brow" style="margin-bottom:0"><button class="btn red" id="goPlan" style="flex:1">🫙 わけかたを きめよう</button></div>' : ''}`;
+    <p class="p">${msg}</p>${c.rest > 0 && m <= cm && (ended || dnum(mEnd(m)) - dnum(T) <= 2) ? '<div class="brow" style="margin-bottom:0"><button class="btn red" id="goPlan" style="flex:1">' + TRIO + ' わけかたを きめよう</button></div>' : ''}`;
   const di = $('#kDate'); di.value = S.kdate; di.min = m + '-01'; di.max = mEnd(m) < T ? mEnd(m) : T;
   const cnt = {}; for (const x of c.done) if (x.date === S.kdate) cnt[x.cid] = (cnt[x.cid] || 0) + 1;
   $('#kChores').innerHTML = chores().map((h, i) => `<button data-kc="${esc(h.id)}"${m > cm ? ' disabled' : ''} style="--tc:${TILE[i % TILE.length]};--td:${TILE_D[i % TILE_D.length]}"><span class="em" aria-hidden="true">${hEm(h)}</span><b>${esc(h.n)}</b><small class="num">${yen(h.amt)}</small>${cnt[h.id] ? `<i class="kcnt">${cnt[h.id]}</i>` : ''}</button>`).join('')
@@ -173,7 +173,7 @@ $('#v-main').addEventListener('click', e => {
 // ---------- 3つのびん（つかう・ためる・ふやす）とおみせ：計算（Money Scope とこども用アプリで同じ） ----------
 // 記録：bank {id, kid, jar:'s'(ためる)|'i'(ふやす), amt(入れたら+・出したら−), date, ts, memo, pid(支払いと一緒に入れた分)}
 // ・ためる：月末にあるお金に、保護者が決めた利息（1か月あたり％、kid.rh=[{m, r}]）がつく
-// ・ふやす：その月のはじめにあったお金が、S&P500（アメリカの大きな会社の株）の月の変化と同じだけ増えたり減ったりする
+// ・ふやす：その月のはじめにあったお金が、株価指数（index.json。いまは日経平均）の月の変化と同じだけ増えたり減ったりする
 // ・利息・増減は記録として保存せず、記録と株価データから毎回計算する（どの端末でも同じ結果になる）
 const rateFor = (k, m) => { let r = 0; for (const e of [...(Array.isArray(k.rh) ? k.rh : [])].sort((a, b) => String(a.m).localeCompare(String(b.m)))) if (e.m <= m) r = Math.max(0, Number(e.r) || 0); return r; };
 function jarCalc(k, bank, idx, payOk) {
@@ -200,16 +200,16 @@ function shopCalc(kid, shop, m) {
   return { es, sale, cost, prof: sale - cost, wait: es.filter(x => !x.ok).length };
 }
 // 株価データ（同じサイトの okozukai/index.json。毎月 GitHub Actions で更新）
-const IDX = { m: null, label: 'アメリカの大きな会社の株（S&P500）', t: 0 };
-function idxLoad(key) { try { const d = JSON.parse(localStorage.getItem(key) || 'null'); if (d && d.m) { IDX.m = d.m; IDX.label = d.label || IDX.label; } } catch (_) {} }
+const IDX = { m: null, label: '日経平均株価', kid: 'にほんの かいしゃの かぶ（にっけいへいきん）', t: 0 };
+function idxLoad(key) { try { const d = JSON.parse(localStorage.getItem(key) || 'null'); if (d && d.m) { IDX.m = d.m; IDX.label = d.label || IDX.label; IDX.kid = d.kid || IDX.kid; } } catch (_) {} }
 async function idxFetch(url, key, after) {
   if (Date.now() - IDX.t < 6 * 3600e3) return; IDX.t = Date.now();
   try {
     const r = await fetch(url + '?d=' + today(), { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' }); if (!r.ok) return;
     const d = await r.json(); if (!d || typeof d.m !== 'object') return;
     const m = {}; for (const [k, v] of Object.entries(d.m)) if (/^\d{4}-\d{2}$/.test(k) && Number(v) > 0) m[k] = Number(v);
-    const ch = JSON.stringify(m) !== JSON.stringify(IDX.m || {}); IDX.m = m; IDX.label = typeof d.label === 'string' ? d.label.slice(0, 40) : IDX.label;
-    try { localStorage.setItem(key, JSON.stringify({ m, label: IDX.label })); } catch (_) {}
+    const ch = JSON.stringify(m) !== JSON.stringify(IDX.m || {}); IDX.m = m; IDX.label = typeof d.label === 'string' ? d.label.slice(0, 40) : IDX.label; IDX.kid = typeof d.kid === 'string' ? d.kid.slice(0, 40) : IDX.kid;
+    try { localStorage.setItem(key, JSON.stringify({ m, label: IDX.label, kid: IDX.kid })); } catch (_) {}
     if (ch && after) after();
   } catch (_) {}
 }
@@ -217,7 +217,10 @@ async function idxFetch(url, key, after) {
 // ---------- まなび：ちょきん（3つのびん）・おみせ・バッジ・クイズ ----------
 const payOk = pid => O.pay.some(p => p.id === pid && !p.del);
 const jarOf = k => jarCalc(k, O.bank, IDX.m, payOk);
-const IDXN = () => (IDX.label || '').includes('S&P') ? 'アメリカの かぶ' : 'かぶ';
+const IDXN = () => /日経|にっけい/.test(IDX.label || '') ? 'にほんの かいしゃの かぶ' : /S&P/.test(IDX.label || '') ? 'アメリカの かいしゃの かぶ' : 'かぶ';
+// 100えんが いくらに なったか（％は低学年にむずかしいので金額で言う）
+const y100 = r => (100 * (1 + r)).toFixed(0) + 'えん';
+const TRIO = '<span class="trio" aria-hidden="true">🛒' + PIG + '📈</span>';
 
 // ちょきん
 function renderBank() {
@@ -227,27 +230,27 @@ function renderBank() {
   const pct = g ? Math.max(0, Math.min(100, Math.round(J.s / g.amt * 100))) : 0;
   $('#jSave').innerHTML = `<h2>${PIG} ためる びん</h2>
     <div class="bank"><span class="jem" aria-hidden="true">${PIG}</span><span class="big num">${yen(J.s)}</span></div>
-    ${g ? `<div class="goal"><div class="gl"><span class="gem" aria-hidden="true">${esc(g.em || '🎁')}</span><b>${esc(g.n || 'もくひょう')}</b><span class="num">${yen(g.amt)}</span></div>
-      <div class="bar" role="progressbar" aria-label="もくひょうまで" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div>
-      <p class="p">${J.s >= g.amt ? '🎉 もくひょう たっせい！ おうちの人に はなしてね' : `あと <b class="num">${yen(g.amt - J.s)}</b>（${pct}%）`}</p></div>`
+    ${g ? `<div class="goal"><div class="gl"><span class="gem" aria-hidden="true">${esc(g.em || '🎁')}</span><b>${esc(g.n || 'ほしい もの')}</b><span class="num">${yen(g.amt)}</span></div>
+      <div class="bar" role="progressbar" aria-label="ほしい ものまで" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div>
+      <p class="p">${J.s >= g.amt ? '🎉 ほしい ものに とどいた！（もくひょう たっせい） おうちの人に はなしてね' : `あと <b class="num">${yen(g.amt - J.s)}</b>（${pct}%）`}</p></div>`
       : '<p class="p">🎯 ほしい もの（もくひょう）は、おうちの人と いっしょに きめてね</p>'}
-    <p class="p">${r > 0 ? `💰 まいつき <b>${r}%</b> の りそく（おまけ）が つくよ。こんげつの おわりに <b class="num">${yen(Math.floor(Math.max(0, J.s) * r / 100))}</b> ふえる よてい` : '💰 りそく（あずけると つく おまけ）は、おうちの人が きめるよ'}</p>`;
+    <p class="p">${r > 0 ? `🎁 100えん ためると、まいつき <b>${r}えん</b> の おまけ（りそく）が もらえるよ。こんげつの おわりに <b class="num">${yen(Math.floor(Math.max(0, J.s) * r / 100))}</b> ふえる よてい` : '🎁 ためて おくと つく おまけ（りそく）は、おうちの人が きめるよ'}</p>`;
   const st = J.i <= 0 ? '🌰' : J.i < 300 ? '🌱' : J.i < 1000 ? '🌿' : J.i < 3000 ? '🪴' : '🌳';
   const diff = J.i - J.put, last = [...J.hist].reverse().find(h => h.ret != null);
   const lm = last || (() => { const pm = shiftM(cm, -1), a = IDX.m && IDX.m[pm], b = IDX.m && IDX.m[shiftM(pm, -1)]; return a && b ? { m: pm, ret: a / b - 1, gain: 0 } : null; })();
   $('#jInv').innerHTML = `<h2>📈 ふやす びん</h2>
     <div class="bank"><span class="tree" aria-hidden="true">${st}</span><span class="big num">${yen(J.i)}</span></div>
     ${J.put > 0 || J.i > 0 ? `<div class="eq"><span>いれた おかね</span><span class="num">${yen(J.put)}</span><span class="tot">${diff >= 0 ? 'ふえた ぶん' : 'へった ぶん'}</span><span class="num tot ${diff > 0 ? 'good' : diff < 0 ? 'exp' : ''}">${diff > 0 ? '+' : ''}${yen(diff)}</span></div>` : '<p class="p">おうちの人が ふやすびんに おかねを いれると、ここで そだつよ</p>'}
-    ${lm ? `<p class="p">${Number(lm.m.slice(5))}月は ${IDXN()}が <b>${Math.abs(lm.ret * 100).toFixed(1)}%</b> ${lm.ret >= 0 ? 'あがって 📈' : 'さがって 📉'}${lm.gain ? `、ふやすびんが <b class="num">${yen(Math.abs(lm.gain))}</b> ${lm.gain > 0 ? 'ふえたよ' : 'へったよ'}` : ''}</p>` : (IDX.m ? '' : '<p class="p">かぶの データを よみこみ中…</p>')}
+    ${lm ? `<p class="p">${Number(lm.m.slice(5))}月は ${IDXN()}の ねだんが ${lm.ret >= 0 ? 'あがった 📈' : 'さがった 📉'}（100えんが <b>${y100(lm.ret)}</b>に）${lm.gain ? `。ふやすびんは <b class="num">${yen(Math.abs(lm.gain))}</b> ${lm.gain > 0 ? 'ふえたよ' : 'へったよ'}` : ''}</p>` : (IDX.m ? '' : '<p class="p">かぶの ねだんを しらべて いるよ…</p>')}
     ${invChart(J)}${retChips()}
-    <p class="p">ふやすびんの おかねは、${esc(IDX.label)}と おなじように ふえたり へったり するよ。へる ことも あるけど、ながく まつと ふえる ことが おおいよ。</p>`;
+    <p class="p">ふやすびんの おかねは、${esc(IDX.kid)}の ねだんと おなじように ふえたり へったり するよ。かぶは、かいしゃを おうえんする けん。かいしゃが げんきだと ねだんが あがるよ。へる ことも あるけど、ながく まつと ふえる ことが おおいよ。</p>`;
   renderPlan(k);
   const rows = [...J.hist].reverse().slice(0, 6).filter(h => h.inS || h.inI || h.int || h.gain);
   $('#jHist').innerHTML = '<h2>📒 びんの きろく</h2>' + (rows.map(h => `<div class="day"><span>${mlabel(h.m)}</span><span></span></div>`
     + (h.inS ? `<div class="fr"><span>${PIG} ためるびんに ${h.inS > 0 ? 'いれた' : 'だした'}</span><span></span><span class="num">${h.inS > 0 ? '+' : ''}${yen(h.inS)}</span></div>` : '')
-    + (h.int ? `<div class="fr"><span>💰 りそく（おまけ）</span><span></span><span class="num good">+${yen(h.int)}</span></div>` : '')
+    + (h.int ? `<div class="fr"><span>🎁 おまけ（りそく）</span><span></span><span class="num good">+${yen(h.int)}</span></div>` : '')
     + (h.inI ? `<div class="fr"><span>📈 ふやすびんに ${h.inI > 0 ? 'いれた' : 'だした'}</span><span></span><span class="num">${h.inI > 0 ? '+' : ''}${yen(h.inI)}</span></div>` : '')
-    + (h.gain ? `<div class="fr"><span>${h.gain > 0 ? '📈' : '📉'} かぶの うごき</span><span></span><span class="num ${h.gain > 0 ? 'good' : 'exp'}">${h.gain > 0 ? '+' : ''}${yen(h.gain)}</span></div>` : '')).join('')
+    + (h.gain ? `<div class="fr"><span>${h.gain > 0 ? '📈 かぶの ねだんで ふえた' : '📉 かぶの ねだんで へった'}</span><span></span><span class="num ${h.gain > 0 ? 'good' : 'exp'}">${h.gain > 0 ? '+' : ''}${yen(h.gain)}</span></div>` : '')).join('')
     || '<p class="empty">まだ きろくが ないよ</p>');
 }
 function invChart(J) {
@@ -265,19 +268,19 @@ function retChips() {
   if (!IDX.m) return '';
   const ms = Object.keys(IDX.m).sort().slice(-7), out = [];
   for (let j = 1; j < ms.length; j++) { const r = IDX.m[ms[j]] / IDX.m[ms[j - 1]] - 1; out.push(`<span class="rc ${r >= 0 ? 'up' : 'dn'}">${Number(ms[j].slice(5))}月 ${r >= 0 ? '▲' : '▼'}${Math.abs(r * 100).toFixed(1)}%</span>`); }
-  return `<div class="rets" aria-label="${esc(IDX.label)}の うごき">${out.join('')}</div>`;
+  return `<div class="rets" aria-label="${esc(IDX.kid)}の ねだんの うごき">${out.join('')}</div>`;
 }
 // おこづかいの わけかた（こどもが決めて、保護者が支払うときに使う）
 const planStep = rest => rest >= 1000 ? 100 : 10;
 function planTarget(k) { const u = unpaid().filter(x => x.k.id === k.id); return u.length ? u[0] : null; }
 function renderPlan(k) {
   const el = $('#jPlan'), u = planTarget(k);
-  if (!u) { el.innerHTML = '<h2>🫙 おこづかいの わけかた</h2><p class="p">おこづかいの日（つきの おわり）に、ここで「つかう・ためる・ふやす」の 3つの びんに わけるよ。</p><div class="jars3 mini"><div class="j3"><span class="jem">🍭</span><b>つかう</b><small>いま ほしい ものに</small></div><div class="j3"><span class="jem">🐷</span><b>ためる</b><small>もくひょうの ために</small></div><div class="j3"><span class="jem">🌳</span><b>ふやす</b><small>かぶで そだてる</small></div></div>'; return; }
+  if (!u) { el.innerHTML = `<h2>${TRIO} おこづかいの わけかた</h2><p class="p">おこづかいの日（つきの おわり）に、ここで「つかう・ためる・ふやす」の 3つの びんに わけるよ。</p><div class="jars3 mini"><div class="j3"><span class="jem">🛒</span><b>つかう</b><small>いま ほしい ものを かう</small></div><div class="j3"><span class="jem">${PIG}</span><b>ためる</b><small>ほしい ものの ために ためる</small></div><div class="j3"><span class="jem">📈</span><b>ふやす</b><small>かいしゃを おうえんして そだてる</small></div></div>`; return; }
   const pl = O.plan.find(x => x.id === k.id + ':' + u.m && !x.del) || { s: 0, i: 0 }, s = Math.min(pl.s || 0, u.rest), i = Math.min(pl.i || 0, u.rest - s), use = u.rest - s - i;
   const row = (j, em, n, v, ed) => `<div class="j3"><span class="jem" aria-hidden="true">${em}</span><b>${n}</b><span class="num jv">${yen(v)}</span>${ed ? `<span class="stp"><button class="sb" data-pj="${j}" data-d="-1" aria-label="${n}を へらす"${v <= 0 ? ' disabled' : ''}>−</button><button class="sb" data-pj="${j}" data-d="1" aria-label="${n}を ふやす"${use <= 0 ? ' disabled' : ''}>＋</button></span>` : '<small>のこり ぜんぶ</small>'}</div>`;
-  el.innerHTML = `<h2>🫙 ${Number(u.m.slice(5))}月の おこづかい ${yen(u.rest)} を わけよう</h2>
+  el.innerHTML = `<h2>${TRIO} ${Number(u.m.slice(5))}月の おこづかい ${yen(u.rest)} を わけよう</h2>
     <div class="jars3">${row('u', '🛒', 'つかう', use, false)}${row('s', PIG, 'ためる', s, true)}${row('i', '📈', 'ふやす', i, true)}</div>
-    <p class="p">きめたら おうちの人に みせてね。おうちの人が しはらう ときに、この とおりに びんに いれるよ。</p>`;
+    <p class="p">きめたら おうちの人に みせてね。おうちの人が おこづかいを わたす ときに、この とおりに びんに いれるよ。</p>`;
 }
 function planBump(j, d) {
   const k = kidOf(S.kid), u = k && planTarget(k); if (!u) return;
@@ -295,7 +298,7 @@ function renderShop() {
   for (const id of ['shAdd', 'shSum', 'shLog']) $('#' + id).style.setProperty('--kc', kCol(k));
   const keep = document.activeElement && document.activeElement.id === 'shN';
   if (!keep) $('#shAdd').innerHTML = `<h2>${STALL} ${esc(k.n)}の おみせ</h2>
-    <div class="seg"><button data-st="sale" aria-pressed="${t === 'sale'}">💴 うれた！</button><button data-st="cost" aria-pressed="${t === 'cost'}">🛒 ざいりょうを かった</button></div>
+    <div class="seg"><button data-st="sale" aria-pressed="${t === 'sale'}">💴&nbsp;うれた！</button><button data-st="cost" aria-pressed="${t === 'cost'}">🛒&nbsp;ざいりょうを かった</button></div>
     <label class="flab" for="shN">${t === 'sale' ? 'なにが うれた？' : 'なにを かった？'}</label>
     <input class="inp" id="shN" maxlength="20" placeholder="${t === 'sale' ? 'かたたたき など' : 'かみ など'}">
     <div class="chips">${SH_CH[t].map(c => `<button data-sc="${c}">${c}</button>`).join('')}</div>
@@ -306,9 +309,9 @@ function renderShop() {
   else $('#shA').textContent = yen(S.shA || 0);
   if (!keep) $('#shN').value = S.shN || '';
   $('#shSum').innerHTML = `<h2>📊 ${Number(m.slice(5))}月の おみせ</h2>
-    <div class="eq"><span>うりあげ（うれた おかね）</span><span class="num">${yen(C.sale)}</span><span>ざいりょうひ（つかった おかね）</span><span class="num">${C.cost ? '−' : ''}${yen(C.cost)}</span><span class="tot">もうけ</span><span class="num tot ${C.prof > 0 ? 'good' : C.prof < 0 ? 'exp' : ''}">${yen(C.prof)}</span></div>
-    <p class="p">もうけ ＝ うりあげ − ざいりょうひ</p>${C.wait ? `<p class="p">⏳ おうちの人の かくにん まち ${C.wait}こ（かくにん されると けいさんに はいるよ）</p>` : ''}`;
-  $('#shLog').innerHTML = '<h2>📝 おみせの きろく</h2>' + ([...C.es].sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts).map(x => `<div class="fr"><span>${x.t === 'sale' ? '💴' : '🛒'} ${esc(x.n)}<small>${md(x.date)} · ${x.ok ? '✅ かくにん ずみ' : '⏳ かくにん まち'}</small></span><span></span><span class="num ${x.t === 'sale' ? 'good' : ''}">${x.t === 'sale' ? '+' : '−'}${yen(x.amt)}</span></div>`).join('') || '<p class="empty">うれたら「うれた！」で きろくしよう</p>');
+    <div class="eq"><span>うれた おかね（うりあげ）</span><span class="num">${yen(C.sale)}</span><span>ざいりょうの おかね（ざいりょうひ）</span><span class="num">${C.cost ? '−' : ''}${yen(C.cost)}</span><span class="tot">のこった おかね（もうけ）</span><span class="num tot ${C.prof > 0 ? 'good' : C.prof < 0 ? 'exp' : ''}">${yen(C.prof)}</span></div>
+    <p class="p">のこった おかね ＝ うれた おかね − ざいりょうの おかね</p>${C.wait ? `<p class="p">⏳ おうちの人の チェック まち ${C.wait}こ（チェック されると、のこった おかねに はいるよ）</p>` : ''}`;
+  $('#shLog').innerHTML = '<h2>📝 おみせの きろく</h2>' + ([...C.es].sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts).map(x => `<div class="fr"><span>${x.t === 'sale' ? '💴' : '🛒'} ${esc(x.n)}<small>${md(x.date)} · ${x.ok ? '✅ チェック ずみ' : '⏳ チェック まち'}</small></span><span></span><span class="num ${x.t === 'sale' ? 'good' : ''}">${x.t === 'sale' ? '+' : '−'}${yen(x.amt)}</span></div>`).join('') || '<p class="empty">うれたら「うれた！」で きろくしよう</p>');
 }
 function shopAdd() {
   const k = kidOf(S.kid), t = S.shT || 'sale', amt = S.shA || 0; if (!k) return;
@@ -325,15 +328,15 @@ const BADGES = [
   { id: 'c10', em: '🌟', n: 'おてつだい 10かい', how: 'ぜんぶで 10かい', t: c => c.done >= 10 },
   { id: 'c50', em: '🏆', n: 'おてつだい 50かい', how: 'ぜんぶで 50かい', t: c => c.done >= 50 },
   { id: 'c100', em: '👑', n: 'おてつだい 100かい', how: 'ぜんぶで 100かい', t: c => c.done >= 100 },
-  { id: 'p1', em: '🎁', n: 'はじめての おこづかい', how: 'おこづかいを もらう', t: c => c.paid },
+  { id: 'p1', em: '👛', n: 'はじめての おこづかい', how: 'おこづかいを もらう', t: c => c.paid },
   { id: 's1', em: PIG, n: 'はじめての ちょきん', how: 'ためるびんに いれる', t: c => c.es.some(x => x.jar !== 'i' && x.amt > 0) },
-  { id: 'in', em: '💰', n: 'りそくを もらった', how: 'りそくが つく', t: c => c.J.int > 0 },
-  { id: 'gl', em: '🎯', n: 'もくひょう たっせい', how: 'ためるびんが もくひょうに とどく', t: c => c.goal > 0 && c.J.s >= c.goal },
-  { id: 'i1', em: '🌱', n: 'はじめての とうし', how: 'ふやすびんに いれる', t: c => c.es.some(x => x.jar === 'i' && x.amt > 0) },
+  { id: 'in', em: '🎁', n: 'おまけを もらった', how: 'ためるびんに おまけ（りそく）が つく', t: c => c.J.int > 0 },
+  { id: 'gl', em: '🎯', n: 'ほしい ものに とどいた', how: 'ためるびんが もくひょうの きんがくに なる', t: c => c.goal > 0 && c.J.s >= c.goal },
+  { id: 'i1', em: '🌱', n: 'はじめての とうし', how: 'ふやすびんに いれる（とうし）', t: c => c.es.some(x => x.jar === 'i' && x.amt > 0) },
   { id: 'ig', em: '🌳', n: 'きが そだった', how: 'ふやすびんが いれた おかねより ふえる', t: c => c.J.put > 0 && c.J.i > c.J.put },
-  { id: 'ih', em: '☔', n: 'へっても まった', how: 'かぶが さがっても ふやすびんを つづける', t: c => c.J.i > 0 && c.J.hist.some(h => h.gain < 0) },
-  { id: 'sh', em: STALL, n: 'おみせ オープン', how: 'おみせで はじめて うれる', t: c => c.shop.some(x => x.ok && x.t === 'sale') },
-  { id: 'pr', em: '💹', n: 'もうけが でた', how: 'ひと月の もうけが プラス', t: c => c.prof },
+  { id: 'ih', em: '☔', n: 'へっても まった', how: 'かぶの ねだんが さがっても つづける', t: c => c.J.i > 0 && c.J.hist.some(h => h.gain < 0) },
+  { id: 'sh', em: STALL, n: 'おみせ オープン', how: 'おみせで はじめて うれた', t: c => c.shop.some(x => x.ok && x.t === 'sale') },
+  { id: 'pr', em: '💹', n: 'もうけが でた', how: 'うれた おかねが ざいりょうの おかねより おおい', t: c => c.prof },
   { id: 'qz', em: '🧠', n: 'クイズ まんてん', how: 'クイズで 3もん ぜんぶ せいかい', t: c => c.qz.some(q => q.best >= 3) },
   { id: 'q3', em: '📚', n: 'クイズ 3か月', how: '3つの つきで クイズに ちょうせん', t: c => c.qz.length >= 3 }
 ];
@@ -367,28 +370,28 @@ const shuf = (a, r) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { co
 const QBANK = [
   ['おてつだいを たくさん すると、おこづかいは どうなる？', ['ふえる', 'へる', 'かわらない'], 'はたらくと、その ぶん おかねが もらえるよ。おとなも はたらいて「きゅうりょう」を もらっているよ。'],
   ['はたらいて もらう おかねを なんと いう？', ['きゅうりょう', 'おつり', 'おとしだま'], 'おとなは かいしゃや おみせで はたらいて、きゅうりょうを もらうよ。'],
-  ['ぎんこうに あずけた おかねに つく「おまけ」は？', ['りそく', 'おつり', 'ぜいきん'], 'あずけて おくと、りそくが ついて すこし ふえるよ。'],
-  ['りそくが つく とき、ながく あずけるほど おかねは？', ['どんどん ふえる', 'へっていく', 'かわらない'], 'りそくにも りそくが つくから、ながく まつほど ふえるよ。'],
-  ['ふやすびん（かぶ）の おかねは どうなる？', ['ふえたり へったり する', 'ぜったい ふえる', 'ぜったい へらない'], 'かぶの ねだんは、かいしゃが げんきか どうかで かわるよ。'],
-  ['かぶが さがって おかねが へったら、どうする？', ['あわてずに ながく まつ', 'すぐに ぜんぶ だす', 'なきながら わすれる'], 'ながい めで みると、かぶは ふえて きた ことが おおいよ。'],
-  ['おみせの もうけは どう けいさんする？', ['うりあげ − ざいりょうひ', 'うりあげ ＋ ざいりょうひ', 'ざいりょうひ だけ'], 'うれた おかねから、つかった おかねを ひいた のこりが もうけだよ。'],
-  ['ざいりょうひが たかく なると、もうけは？', ['へる', 'ふえる', 'かわらない'], 'つかう おかねが ふえると、のこる おかねが へるよ。'],
+  ['ぎんこうに あずけた おかねに つく「おまけ」の なまえは？', ['りそく', 'おつり', 'ぜいきん'], 'あずけて おくと、おまけ（りそく）が ついて すこし ふえるよ。'],
+  ['おまけ（りそく）が つく とき、ながく あずけるほど おかねは？', ['どんどん ふえる', 'へっていく', 'かわらない'], 'おまけにも おまけが つくから、ながく まつほど ふえるよ。'],
+  ['ふやすびん（かぶ）の おかねは どうなる？', ['ふえたり へったり する', 'ぜったい ふえる', 'ぜったい へらない'], 'かぶは、かいしゃを おうえんする けん。かいしゃが げんきか どうかで ねだんが かわるよ。'],
+  ['かぶの ねだんが さがって おかねが へったら、どうする？', ['あわてずに ながく まつ', 'すぐに ぜんぶ だす', 'なきながら わすれる'], 'ながい めで みると、かぶは ふえて きた ことが おおいよ。'],
+  ['おみせで のこった おかね（もうけ）は どう けいさんする？', ['うれた おかね − ざいりょうの おかね', 'うれた おかね ＋ ざいりょうの おかね', 'ざいりょうの おかね だけ'], 'うれた おかね（うりあげ）から ざいりょうの おかね（ざいりょうひ）を ひいた のこりが、もうけだよ。'],
+  ['ざいりょうの おかねが ふえると、のこる おかね（もうけ）は？', ['へる', 'ふえる', 'かわらない'], 'つかう おかねが ふえると、のこる おかねが へるよ。'],
   ['おみせで たくさん うれる ために できる ことは？', ['かう ひとが よろこぶ ものを かんがえる', 'ねだんを すごく たかく する', 'だまって まつ'], 'あいての ほしい ものを かんがえるのが、おみせの コツだよ。'],
   ['100えんの おかしを 3こ かうと いくら？', ['300えん', '103えん', '30えん'], '100えんが 3かいで 300えんだね。'],
   ['ほしい ものが ある とき、さいしょに する ことは？', ['ほんとうに ほしいか かんがえる', 'すぐ かう', 'ともだちの まねを する'], 'ちょっと まって かんがえると、むだづかいが へるよ。'],
   ['おこづかいを 3つの びんに わける いいところは？', ['いまも さきも たのしめる', 'すぐ なくなる', 'かぞえやすい だけ'], 'つかう・ためる・ふやすで、いまの たのしみと さきの たのしみを どっちも だいじに できるよ。'],
   ['1000えん ためたい。まいつき 100えん ためると なんかげつ？', ['10かげつ', '1かげつ', '100かげつ'], '100えんが 10かいで 1000えんだね。'],
-  ['じぶんで おみせを やって かせぐ ことを なんと いう？', ['けいえい', 'ちょきん', 'おつかい'], 'なにを うるか、いくらに するかを きめるのが「けいえい」だよ。']
+  ['おみせで なにを うるか・いくらに するかを きめる ことを なんと いう？', ['けいえい', 'ちょきん', 'おつかい'], 'おみせを じぶんで うごかす ことを「けいえい」と いうよ。']
 ].map(([q, a, why]) => ({ q, a, why }));
 function quizFor(k, m) {
   const r = rng(hnum(k.id + m)), pm = shiftM(m, -1), J = jarOf(k), g = k.goal && Number(k.goal.amt) > 0 ? k.goal : null, mine = [];
-  if (g && J.s < g.amt) { const c = g.amt - J.s; mine.push({ q: `${g.em || '🎁'}${g.n || 'もくひょう'}（${yen(g.amt)}）まで、ためるびんは あと いくら？`, a: [yen(c), yen(g.amt), yen(c + 100)], why: `${yen(g.amt)} − いま ${yen(J.s)} ＝ ${yen(c)} だよ。` }); }
+  if (g && J.s < g.amt) { const c = g.amt - J.s; mine.push({ q: `${g.em || '🎁'}${g.n || 'ほしい もの'}（${yen(g.amt)}）まで、ためるびんは あと いくら？`, a: [yen(c), yen(g.amt), yen(c + 100)], why: `${yen(g.amt)} − いま ${yen(J.s)} ＝ ${yen(c)} だよ。` }); }
   const h = J.hist.find(x => x.m === pm);
-  if (h && h.ret != null && J.i > 0) mine.push({ q: `${Number(pm.slice(5))}月、ふやすびんは どうなった？`, a: h.gain > 0 ? ['ふえた', 'へった', 'かわらない'] : h.gain < 0 ? ['へった', 'ふえた', 'かわらない'] : ['かわらない', 'ふえた', 'へった'], why: `${IDXN()}が ${Math.abs(h.ret * 100).toFixed(1)}% ${h.ret >= 0 ? 'あがった' : 'さがった'}からだよ。` });
+  if (h && h.ret != null && J.i > 0) mine.push({ q: `${Number(pm.slice(5))}月、ふやすびんは どうなった？`, a: h.gain > 0 ? ['ふえた', 'へった', 'かわらない'] : h.gain < 0 ? ['へった', 'ふえた', 'かわらない'] : ['かわらない', 'ふえた', 'へった'], why: `${IDXN()}の ねだんが ${h.ret >= 0 ? 'あがった' : 'さがった'}からだよ（100えんが ${y100(h.ret)}に）。` });
   const n = live(O.done).filter(x => x.kid === k.id && mk(x.date) === pm).length;
   if (n > 0) mine.push({ q: `${Number(pm.slice(5))}月は おてつだいを なんかい した？`, a: [n + 'かい', (n + 3) + 'かい', Math.max(0, n - 2) === n ? (n + 1) + 'かい' : Math.max(0, n - 2) + 'かい'], why: `「きろく」を みると わかるよ。${n}かいも がんばったね！` });
   const sc = shopCalc(k.id, O.shop, pm);
-  if (sc.sale > 0 && sc.cost > 0) mine.push({ q: `${Number(pm.slice(5))}月、うりあげ ${yen(sc.sale)}・ざいりょうひ ${yen(sc.cost)}。もうけは？`, a: [yen(sc.prof), yen(sc.sale + sc.cost), yen(sc.sale)], why: `${yen(sc.sale)} − ${yen(sc.cost)} ＝ ${yen(sc.prof)} だよ。` });
+  if (sc.sale > 0 && sc.cost > 0) mine.push({ q: `${Number(pm.slice(5))}月は、うれた おかね ${yen(sc.sale)}、ざいりょうの おかね ${yen(sc.cost)}。のこった おかね（もうけ）は？`, a: [yen(sc.prof), yen(sc.sale + sc.cost), yen(sc.sale)], why: `${yen(sc.sale)} − ${yen(sc.cost)} ＝ ${yen(sc.prof)} だよ。` });
   const qs = [...shuf(mine, r).slice(0, 2)]; for (const q of shuf(QBANK, r)) { if (qs.length >= 3) break; qs.push(q); }
   return qs.map(q => { const o = shuf(q.a.map((t, i) => ({ t, ok: i === 0 })), r); return { q: q.q, a: o.map(x => x.t), c: o.findIndex(x => x.ok), why: q.why }; });
 }
