@@ -1,7 +1,7 @@
 /* Money Scope — 端末内だけで動く家計簿。記録は localStorage（任意で AES-GCM 暗号化）にのみ保存し、外部へは送信しない。 */
 'use strict';
 {
-const VER = '1.15.0';
+const VER = '1.15.1';
 
 // ---------- 小さな道具 ----------
 const $ = s => document.querySelector(s);
@@ -1621,6 +1621,7 @@ function renderSync() {
   $('#ysum').textContent = !s ? '' : s.st === 'pending' ? '許可待ち' : s.st === 'gone' ? '終了' : pend.length ? '許可待ち ' + pend.length : SY.members.filter(m => m.st === 'ok').length + '台で共有中';
   if (box.contains(document.activeElement) && document.activeElement.matches('input,textarea')) return;
   if (!s) {
+    const keepNm = $('#yName') ? $('#yName').value : '', keepCode = $('#yCode') ? $('#yCode').value : '';
     box.innerHTML = `<p class="p">iPhoneやタブレットなど、ほかの端末と同じ家計簿・おこづかいを見て、どの端末からでも記録できます（10秒ほどで反映）。記録はこの端末で暗号化してから送るため、共有サーバーにも運営者にも中身は見えません。</p>
       <label class="flab" for="yName">この端末の名前</label><input class="inp" id="yName" maxlength="20" placeholder="例：パパのiPhone、リビングのタブレット">
       <div class="brow">${SY.joinOpen ? '' : '<button class="btn red" id="yCreate">共有を始める</button>'}<button class="btn" id="yJoinOpen">${SY.joinOpen ? '閉じる' : '招待コードで参加'}</button></div>
@@ -1628,6 +1629,7 @@ function renderSync() {
       <div class="brow"><button class="btn sm" id="yPaste">貼り付け</button></div>
       ${D.items.length ? `<label class="chk"><input type="checkbox" id="yMerge" checked>この端末の記録（${D.items.length}件）も共有に加える</label>` : ''}
       <button class="btn red" id="yJoinGo">参加をリクエスト</button><p class="p">相手が許可すると共有が始まります。</p></div>`;
+    $('#yName').value = keepNm; $('#yCode').value = keepCode;
     return;
   }
   if (s.st === 'pending') { box.innerHTML = `<p class="p"><b>相手の許可を待っています</b><br>共有を始めた端末で「設定 → 家族・端末で共有」を開くと、許可のボタンが出ます。</p><div class="brow"><button class="btn sm" id="yCheck">確認する</button><button class="btn sm" id="yLeave">取り消す</button></div>`; return; }

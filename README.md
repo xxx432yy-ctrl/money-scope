@@ -12,6 +12,7 @@
 | market.json | 見直し提案の相場データ（月1回アプリが受け取る） |
 | manifest.webmanifest | ホーム画面に追加したときのアプリ名とアイコン |
 | icon-*.png | アイコン |
+| okozukai/ | 別アプリ「おこづかい」（お手伝い → 月末に支払い。Money Scope に支出として記録できる）。詳しくは okozukai/README.md |
 | sync-server/ | 夫婦で共有するときの中継サーバー（暗号文だけを預かる） |
 
 ## 主な機能

@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>おこづかい</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://money-scope-sync.xxx-432-yy.workers.dev; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="おこづかい">
+<meta name="theme-color" content="#ffb703">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top"><div class="topin">
+  <span class="brand"><img src="icon-192.png" alt=""><b>おこづかい</b></span>
+  <div class="mnav" id="mnav"><button class="ib" id="prev" aria-label="前の月">‹</button><h1 id="mon">—</h1><button class="ib" id="next" aria-label="次の月">›</button></div>
+  <button class="ib" id="gear" aria-label="設定"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+</div></header>
+
+<main>
+  <section id="v-main">
+    <div class="note" id="due" hidden></div>
+    <div class="kidsel" id="kSel"></div>
+    <div class="cols">
+      <div class="col">
+        <div class="card hero" id="hero"></div>
+        <div class="card" id="recW">
+          <div class="h2r"><h2>お手伝いを記録</h2><input class="inp kdate" type="date" id="kDate" aria-label="お手伝いをした日"></div>
+          <div class="kgrid" id="kChores"></div>
+        </div>
+      </div>
+      <div class="col">
+        <div class="card" id="sumW"><h2>この月のまとめ</h2><div id="kSum"></div></div>
+        <div class="card" id="logW"><h2>記録</h2><div id="kLog"></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="v-set" hidden>
+    <div class="h2r"><button class="lnk" id="back">‹ もどる</button><span></span></div>
+    <div class="card">
+      <h2>こども</h2>
+      <p class="p">毎月決まって渡す「基本のおこづかい」がなければ空欄のままにします。</p>
+      <div id="kKids"></div>
+      <div class="srow"><input class="inp" id="kN" placeholder="名前" maxlength="10" aria-label="こどもの名前"><input class="inp r" id="kB" inputmode="numeric" placeholder="基本 0円" aria-label="毎月の基本のおこづかい"><button class="x add" id="kAdd" aria-label="こどもを追加">＋</button></div>
+    </div>
+    <div class="card">
+      <h2>お手伝い（1回の金額）</h2>
+      <div id="kCh"></div>
+      <div class="srow"><input class="inp" id="cN" placeholder="例：お皿洗い" maxlength="20" aria-label="お手伝いの名前"><input class="inp r" id="cA" inputmode="numeric" placeholder="金額" aria-label="1回の金額"><button class="x add" id="cAdd" aria-label="お手伝いを追加">＋</button></div>
+    </div>
+    <div class="card"><h2>タブレット・iPhoneで共有<small id="ysum"></small></h2><div id="syncBox"></div></div>
+    <div class="card"><h2>Money Scope（家計簿）と連携<small id="lsum"></small></h2><div id="linkBox"></div></div>
+    <div class="card">
+      <h2>バックアップ</h2>
+      <div class="brow"><button class="btn" id="bkSave">バックアップを保存</button><label class="btn" for="bkFile">復元</label><input type="file" id="bkFile" accept=".json,application/json" hidden></div>
+      <p class="p">バージョン <span id="ver"></span></p>
+    </div>
+  </section>
+</main>
+
+<div id="toast" hidden role="status"><span id="tmsg"></span><button id="tact" hidden>元に戻す</button></div>
+<script src="app.js"></script>
+</body>
+</html>
