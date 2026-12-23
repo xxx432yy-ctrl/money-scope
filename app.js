@@ -50,6 +50,13 @@ let D = null;          // 保存されるデータ（ロック中は null）
 let KEY = null, SALT = null; // パスコードから作った暗号鍵
 const S = { cur: null, view: 'home', q: '', sample: false, rmode: '6m', calSel: null, km: mk(today()), kid: '', kdate: '' };
 
+// おこづかい：こどもの動物アイコン・色と、お手伝いの絵（こども用タブレットのアプリと同じ並び）
+const K_AV = ['🐶', '🐱', '🐰', '🐻', '🐼', '🦊', '🐨', '🐯', '🦁', '🐸', '🐧', '🦄', '🐹', '🐵', '🦖', '🐬'];
+const K_COL = ['#ff5c8a', '#2f9bff', '#ff9f1a', '#22b573', '#8b5cf6', '#ff6b3d'];
+const K_EM = ['🍽️', '👕', '🛁', '🗑️', '🛒', '🧹', '🍳', '🐶', '🌻', '🛏️', '👟', '📚', '🧺', '🪴', '🚗', '🧽', '🪥', '🎒', '🧸', '⭐'];
+const K_EMAP = [[/皿|食器|茶碗/, '🍽️'], [/洗濯|服|たたむ|干す/, '👕'], [/風呂/, '🛁'], [/ゴミ|ごみ/, '🗑️'], [/買い物|おつかい|お使い/, '🛒'], [/掃除|そうじ|片付|片づけ|整理/, '🧹'], [/料理|ご飯|ごはん|配膳|食事/, '🍳'],
+  [/犬|猫|ペット|えさ|散歩/, '🐶'], [/花|水やり|植物/, '🌻'], [/布団|ふとん|ベッド/, '🛏️'], [/靴|くつ/, '👟'], [/勉強|宿題|本|読書/, '📚'], [/車/, '🚗']];
+const hEm = h => h.em || (K_EMAP.find(([re]) => re.test(h.n)) || [, '⭐'])[1];
 function blank() {
   return { v: 2, set: { exp: DEFEXP(), inc: ['給与', '賞与', '副収入', 'その他'], sd: 1, carry: true, lockMin: 1, income: 0, save: 0, hh: 0, lines: 1 },
     items: [], fixed: [], fixedDone: {}, presets: [], rules: [], memo: {}, wish: [], seen: [], csvMaps: {}, tips: {}, pcat: {}, lastbk: null, kids: [], chores: [], kdone: [], kpay: [] };
@@ -68,6 +75,7 @@ function normalize(d) {
   if (o.set.incomes.length) o.set.income = o.set.incomes.reduce((t, x) => t + x.amt, 0);
   for (const k of ['items', 'fixed', 'presets', 'rules', 'wish', 'seen', 'kids', 'chores', 'kdone', 'kpay']) if (!Array.isArray(o[k])) o[k] = [];
   for (const k of ['fixedDone', 'memo', 'csvMaps', 'tips', 'pcat']) if (!o[k] || typeof o[k] !== 'object' || Array.isArray(o[k])) o[k] = {};
+  o.kids = o.kids.filter(k => k && typeof k === 'object').map((k, i) => K_AV.includes(k.av) && Number.isInteger(k.col) ? k : { ...k, av: K_AV.includes(k.av) ? k.av : K_AV[i % K_AV.length], col: Number.isInteger(k.col) ? k.col % K_COL.length : i % K_COL.length });
   if (o._sync && (typeof o._sync !== 'object' || !o._sync.room)) delete o._sync;
   if (o.kroom && (typeof o.kroom !== 'object' || !o.kroom.room || !o.kroom.sec || !o.kroom.tk || !o.kroom.id)) o.kroom = null;
   if (o._sync) { const y = o._sync; for (const k of ['h', 't']) if (!y[k] || typeof y[k] !== 'object') y[k] = {}; if (!Array.isArray(y.q)) y.q = []; y.seq = Number(y.seq) || 0; }
@@ -1717,7 +1725,7 @@ function renderKid() {
   if (!kidOf(S.kid)) S.kid = ks.length ? ks[0].id : '';
   if (!S.kdate || mk(S.kdate) !== m) S.kdate = m === mk(T) ? T : (m < mk(T) ? mEnd(m) : m + '-01');
   $('#kSel').hidden = ks.length < 2;
-  $('#kSel').innerHTML = ks.map(k => `<button data-ks="${esc(k.id)}" aria-pressed="${k.id === S.kid}">${esc(k.n)}<small class="num">${yen(kCalc(k, m).due)}</small></button>`).join('');
+  $('#kSel').innerHTML = ks.map(k => `<button data-ks="${esc(k.id)}" aria-pressed="${k.id === S.kid}">${k.av} ${esc(k.n)}<small class="num">${yen(kCalc(k, m).due)}</small></button>`).join('');
   $('#kSetS').textContent = ks.length ? ks.length + '人・' + chores().length + '種類' : '';
   for (const id of ['kRecW', 'kSumW', 'kLogW']) $('#' + id).hidden = !ks.length;
   const hero = $('#kHero');
@@ -1747,8 +1755,12 @@ function renderKid() {
   renderKidSet(); renderKidLink();
 }
 function renderKidSet() {
-  $('#kKids').innerHTML = kids().map(k => `<div class="srow"><input class="inp" data-kn="${esc(k.id)}" value="${esc(k.n)}" maxlength="10" aria-label="名前"><input class="inp r num" inputmode="numeric" data-kb="${esc(k.id)}" value="${k.base ? k.base.toLocaleString('ja-JP') : ''}" placeholder="基本 0円" aria-label="${esc(k.n)}の基本のおこづかい"><button class="x" data-kd="${esc(k.id)}" aria-label="${esc(k.n)}を削除">×</button></div>`).join('');
-  $('#kCh').innerHTML = chores().map(h => `<div class="srow"><input class="inp" data-hn="${esc(h.id)}" value="${esc(h.n)}" maxlength="20" aria-label="お手伝いの名前"><input class="inp r num" inputmode="numeric" data-ha="${esc(h.id)}" value="${h.amt.toLocaleString('ja-JP')}" aria-label="${esc(h.n)}の金額"><button class="x" data-hd="${esc(h.id)}" aria-label="${esc(h.n)}を削除">×</button></div>`).join('') || '<p class="p">まだありません</p>';
+  const pk = S.kpick || '';
+  $('#kKids').innerHTML = kids().map(k => `<div class="srow"><button class="avb" data-kpk="${esc(k.id)}" style="--kc:${K_COL[k.col] || K_COL[0]}" aria-expanded="${pk === 'k:' + k.id}" aria-label="${esc(k.n)}のアイコンと色を選ぶ">${k.av}</button><input class="inp" data-kn="${esc(k.id)}" value="${esc(k.n)}" maxlength="10" aria-label="名前"><input class="inp r num" inputmode="numeric" data-kb="${esc(k.id)}" value="${k.base ? k.base.toLocaleString('ja-JP') : ''}" placeholder="基本 0円" aria-label="${esc(k.n)}の基本のおこづかい"><button class="x" data-kd="${esc(k.id)}" aria-label="${esc(k.n)}を削除">×</button></div>`
+    + (pk === 'k:' + k.id ? `<div class="pick" role="group" aria-label="${esc(k.n)}のアイコン">${K_AV.map(a => `<button data-kav="${esc(k.id)}" data-v="${a}" aria-pressed="${a === k.av}">${a}</button>`).join('')}</div>
+      <div class="pick" role="group" aria-label="${esc(k.n)}の色">${K_COL.map((c, i) => `<button class="cdot" data-kcol="${esc(k.id)}" data-v="${i}" style="--c:${c}" aria-pressed="${i === k.col}" aria-label="色 ${i + 1}"></button>`).join('')}</div>` : '')).join('');
+  $('#kCh').innerHTML = chores().map(h => `<div class="srow"><button class="avb em" data-hpk="${esc(h.id)}" aria-expanded="${pk === 'h:' + h.id}" aria-label="${esc(h.n)}の絵を選ぶ">${hEm(h)}</button><input class="inp" data-hn="${esc(h.id)}" value="${esc(h.n)}" maxlength="20" aria-label="お手伝いの名前"><input class="inp r num" inputmode="numeric" data-ha="${esc(h.id)}" value="${h.amt.toLocaleString('ja-JP')}" aria-label="${esc(h.n)}の金額"><button class="x" data-hd="${esc(h.id)}" aria-label="${esc(h.n)}を削除">×</button></div>`
+    + (pk === 'h:' + h.id ? `<div class="pick" role="group" aria-label="${esc(h.n)}の絵">${K_EM.map(a => `<button data-hem="${esc(h.id)}" data-v="${a}" aria-pressed="${a === hEm(h)}">${a}</button>`).join('')}</div>` : '')).join('') || '<p class="p">まだありません</p>';
 }
 const kSave = () => { save(); renderKid(); ksLater(); };
 $('#kSel').addEventListener('click', e => { const b = e.target.closest('[data-ks]'); if (b) { S.kid = b.dataset.ks; renderKid(); } });
@@ -1765,9 +1777,13 @@ $('#v-kid').addEventListener('click', e => {
   }
   if (b.dataset.kx) { const x = D.kdone.find(y => y.id === b.dataset.kx); if (!x) return; x.del = 1; kSave(); toast('取り消しました', () => { delete x.del; kSave(); }); return; }
   if (b.id === 'kPay') kPay();
+  if (b.dataset.kpk || b.dataset.hpk) { const v = b.dataset.kpk ? 'k:' + b.dataset.kpk : 'h:' + b.dataset.hpk; S.kpick = S.kpick === v ? '' : v; renderKidSet(); return; }
+  if (b.dataset.kav) { const k = kidOf(b.dataset.kav); if (k) { k.av = b.dataset.v; kSave(); } return; }
+  if (b.dataset.kcol) { const k = kidOf(b.dataset.kcol); if (k) { k.col = Number(b.dataset.v); kSave(); } return; }
+  if (b.dataset.hem) { const h = chores().find(x => x.id === b.dataset.hem); if (h) { h.em = b.dataset.v; S.kpick = ''; kSave(); } return; }
   if (b.id === 'kAdd') {
     const n = $('#kN').value.trim().slice(0, 10); if (!n) { $('#kN').focus(); return toast('名前を入れてください'); }
-    const k = { id: newId(), n, base: digits($('#kB').value), from: mk(today()) };
+    const k = { id: newId(), n, base: digits($('#kB').value), from: mk(today()), av: K_AV[D.kids.length % K_AV.length], col: D.kids.length % K_COL.length };
     D.kids.push(k); if (!D.chores.length) D.chores = K_DEF();
     S.kid = k.id; $('#kN').value = $('#kB').value = ''; kSave(); toast(n + ' を登録しました');
   }

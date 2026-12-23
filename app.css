@@ -428,3 +428,20 @@ p,li{text-wrap:pretty}
 /* 見直し提案：1行で「…」と切らずに、2行まで表示 */
 .hometip small{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
 .nw{white-space:nowrap}
+/* おこづかい設定：動物アイコン・色・お手伝いの絵を選ぶ */
+#kSetG .srow{grid-template-columns:44px minmax(0,1fr) minmax(5.5em,7.5em) 40px}
+.avb{width:44px;height:44px;border-radius:50%;border:0;padding:0;font-size:24px;line-height:1;display:grid;place-items:center;background:color-mix(in srgb,var(--kc,#8a94a0) 20%,var(--card));box-shadow:inset 0 0 0 2px var(--kc,transparent);cursor:pointer}
+.avb.em{border-radius:12px;background:var(--pn);box-shadow:none}
+.avb[aria-expanded=true]{outline:3px solid var(--sl);outline-offset:2px}
+.avb.add{border:2px dashed var(--rule);background:none;box-shadow:none;color:var(--mute);font-size:18px;cursor:default}
+.pick{display:flex;flex-wrap:wrap;gap:6px;padding:2px 0 10px 52px}
+.pick button{width:42px;height:42px;border-radius:12px;border:0;padding:0;font-size:24px;line-height:1;background:var(--pn);cursor:pointer}
+.pick button[aria-pressed=true]{box-shadow:0 0 0 3px var(--sl)}
+.pick .cdot{border-radius:50%;background:var(--c)}
+.pick .cdot[aria-pressed=true]{box-shadow:0 0 0 3px var(--card),0 0 0 5px var(--c)}
+@media (max-width:400px){
+  #kSetG .srow{grid-template-columns:44px minmax(0,1fr) 36px;grid-template-areas:"a n n" "a m x"}
+  #kSetG .srow>.avb{grid-area:a;align-self:start}#kSetG .srow>button.x{grid-area:x}
+  .pick{padding-left:0}
+}
+@media (max-width:400px){#kSetG .srow>input:not(.r){grid-area:n}}
