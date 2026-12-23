@@ -1,7 +1,7 @@
 /* Money Scope — 端末内だけで動く家計簿。記録は localStorage（任意で AES-GCM 暗号化）にのみ保存し、外部へは送信しない。 */
 'use strict';
 {
-const VER = '1.14.0';
+const VER = '1.14.1';
 
 // ---------- 小さな道具 ----------
 const $ = s => document.querySelector(s);
@@ -222,13 +222,35 @@ function cardOf(x) {
   return D.cards.find(c => c.id === x.card) || D.cards.find(c => c.id === D.set.mainCard) || D.cards[0];
 }
 const dOf = (m, day) => m + '-' + pad(Math.min(day, dim(m)));
-// 利用日 date の分は、いつ締めて、いつ引き落とされるか（土日は翌営業日）
+// 日本の祝日（祝日法の現行ルールで計算。通信せずにiPhoneの中だけで求める）
+const HOL = {};
+function holidays(y) {
+  if (HOL[y]) return HOL[y];
+  const h = {}, d = (m, dd) => y + '-' + pad(m) + '-' + pad(dd), add = (k, n) => { h[k] = n; };
+  const nthMon = (m, n) => { const w1 = wday(d(m, 1)); return d(m, 1 + ((8 - w1) % 7) + (n - 1) * 7); };
+  const q = Math.floor((y - 1980) / 4), spring = Math.floor(20.8431 + 0.242194 * (y - 1980) - q), autumn = Math.floor(23.2488 + 0.242194 * (y - 1980) - q);
+  add(d(1, 1), '元日'); add(nthMon(1, 2), '成人の日'); add(d(2, 11), '建国記念の日'); add(d(2, 23), '天皇誕生日'); add(d(3, spring), '春分の日');
+  add(d(4, 29), '昭和の日'); add(d(5, 3), '憲法記念日'); add(d(5, 4), 'みどりの日'); add(d(5, 5), 'こどもの日');
+  add(nthMon(7, 3), '海の日'); add(d(8, 11), '山の日'); add(nthMon(9, 3), '敬老の日'); add(d(9, autumn), '秋分の日');
+  add(nthMon(10, 2), 'スポーツの日'); add(d(11, 3), '文化の日'); add(d(11, 23), '勤労感謝の日');
+  // 国民の休日（祝日に挟まれた平日）
+  for (const k of Object.keys(h)) { const n2 = dstr(dnum(k) + 2), mid = dstr(dnum(k) + 1); if (h[n2] && !h[mid] && wday(mid) !== 0) add(mid, '国民の休日'); }
+  // 振替休日（日曜の祝日 → 次の祝日でない日）
+  for (const k of Object.keys(h).sort()) if (wday(k) === 0) { let n = dnum(k) + 1; while (h[dstr(n)]) n++; add(dstr(n), '振替休日'); }
+  return HOL[y] = h;
+}
+// 銀行が休みの日（土日・祝日・年末年始 12/31〜1/3）なら、その名前
+function bankOff(s) {
+  const w = wday(s), md2 = s.slice(5);
+  if (md2 === '12-31' || md2 === '01-02' || md2 === '01-03') return '年末年始';
+  return holidays(Number(s.slice(0, 4)))[s] || (w === 0 || w === 6 ? WD[w] + '曜' : '');
+}
+// 利用日 date の分は、いつ締めて、いつ引き落とされるか（銀行が休みの日は翌営業日）
 function cycleOf(c, date) {
   const m = mk(date), cm = date <= dOf(m, c.close) ? m : shiftM(m, 1), close = dOf(cm, c.close);
-  const from = dstr(dnum(dOf(shiftM(cm, -1), c.close)) + 1);
-  let pay = dOf(shiftM(cm, c.pm), c.pay), w = wday(pay);
-  if (w === 6) pay = dstr(dnum(pay) + 2); else if (w === 0) pay = dstr(dnum(pay) + 1);
-  return { close, from, pay };
+  const from = dstr(dnum(dOf(shiftM(cm, -1), c.close)) + 1), base = dOf(shiftM(cm, c.pm), c.pay), off = bankOff(base);
+  let n = dnum(base); while (bankOff(dstr(n))) n++;
+  return { close, from, pay: dstr(n), base, off };
 }
 // これからの引き落とし（カードごと・締め単位）
 function cardBills() {
@@ -429,7 +451,7 @@ function renderBills() {
   el.innerHTML = `<div class="h2r"><h2>カードの引き落とし</h2>${next ? `<span class="lab">次回 ${mdw(next.pay)}</span>` : ''}</div>`
     + (bills.length ? bills.map(b => { const fixed = b.close < T, sum = b.amt + b.plan, days = dnum(b.pay) - dnum(T);
       return `<details class="bill"><summary><span class="bd"><b>${md(b.pay)}</b><small>${WD[wday(b.pay)]}${days === 0 ? ' · 今日' : days <= 7 ? ' · あと' + days + '日' : ''}</small></span>
-        <span class="bn">${brandTag(b.card)}<span><b>${esc(cardName(b.card))}</b><small>${fixed ? '確定' : '締め前（' + md(b.close) + '締め）'} · ${md(b.from)}〜${md(b.close)}利用分</small></span></span>
+        <span class="bn">${brandTag(b.card)}<span><b>${esc(cardName(b.card))}</b><small>${fixed ? '確定' : '締め前（' + md(b.close) + '締め）'} · ${md(b.from)}〜${md(b.close)}利用分${b.off ? ` · ${md(b.base)}が${esc(b.off)}のため翌営業日` : ''}</small></span></span>
         <span class="num ba ${fixed ? '' : 'tent'}">${yen(sum)}</span></summary>
         <div class="bil">${b.items.sort((x, y) => y.date.localeCompare(x.date)).map(x => `<div class="bir"><span>${md(x.date)}</span><span>${esc(x.memo || x.cat)}</span><span class="num">${yen(x.amt)}</span></div>`).join('') || '<p class="p">まだ利用がありません</p>'}
         ${b.plan ? `<div class="bir plan"><span></span><span>固定費の予定</span><span class="num">${yen(b.plan)}</span></div>` : ''}</div></details>`; }).join('')
@@ -1103,9 +1125,9 @@ function renderCards() {
   $('#cAdd').textContent = CE.edit ? '更新' : '登録'; $('#cCancel').hidden = !CE.edit;
   const ex = D.cards.find(c => c.id === CE.edit) || { close: Number($('#cClose').value), pay: Number($('#cPay').value), pm: Number($('#cPm').value) };
   const cy = cycleOf(ex, today());
-  $('#cHint').textContent = `例：今日（${md(today())}）の利用分は ${md(cy.close)} に締めて、${mdw(cy.pay)} に引き落とされます（土日は翌営業日で計算）`;
+  $('#cHint').textContent = `例：今日（${md(today())}）の利用分は ${md(cy.close)} に締めて、${mdw(cy.pay)} に引き落とされます（土日祝・年末年始は翌営業日で計算）`;
 }
-for (const id of ['#cClose', '#cPay', '#cPm']) $(id).addEventListener('change', () => { const ex = { close: Number($('#cClose').value), pay: Number($('#cPay').value), pm: Number($('#cPm').value) }, cy = cycleOf(ex, today()); $('#cHint').textContent = `例：今日（${md(today())}）の利用分は ${md(cy.close)} に締めて、${mdw(cy.pay)} に引き落とされます（土日は翌営業日で計算）`; });
+for (const id of ['#cClose', '#cPay', '#cPm']) $(id).addEventListener('change', () => { const ex = { close: Number($('#cClose').value), pay: Number($('#cPay').value), pm: Number($('#cPm').value) }, cy = cycleOf(ex, today()); $('#cHint').textContent = `例：今日（${md(today())}）の利用分は ${md(cy.close)} に締めて、${mdw(cy.pay)} に引き落とされます（土日祝・年末年始は翌営業日で計算）`; });
 $('#cAdd').addEventListener('click', () => {
   const v = { name: $('#cName').value.trim().slice(0, 20), brand: $('#cBrand').value, close: Number($('#cClose').value), pay: Number($('#cPay').value), pm: Number($('#cPm').value) === 2 ? 2 : 1 };
   if (!v.name) { $('#cName').focus(); return toast('カードの名前を入れてください（例：楽天カード）'); }
