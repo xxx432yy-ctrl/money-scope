@@ -1,7 +1,7 @@
 /* Money Scope — 端末内だけで動く家計簿。記録は localStorage（任意で AES-GCM 暗号化）にのみ保存し、外部へは送信しない。 */
 'use strict';
 {
-const VER = '1.14.1';
+const VER = '1.15.0';
 
 // ---------- 小さな道具 ----------
 const $ = s => document.querySelector(s);
@@ -1116,9 +1116,22 @@ $('#rReset').addEventListener('click', () => { if (!resetArm) { resetArm = true;
 
 // ---------- 設定：クレジットカード ----------
 const CE = { edit: null };
+// 主なカードの締め日・支払日（一般的な設定。カードや契約で違うことがあるため、登録後も変更できる）
+const CARD_PRE = [
+  ['楽天カード', 'VISA', 31, 27, 1], ['三井住友カード（15日締め）', 'VISA', 15, 10, 1], ['三井住友カード（月末締め）', 'VISA', 31, 26, 1],
+  ['JCBカード', 'JCB', 15, 10, 1], ['PayPayカード', 'VISA', 31, 27, 1], ['dカード', 'VISA', 15, 10, 1], ['au PAYカード', 'VISA', 15, 10, 1],
+  ['イオンカード', 'VISA', 10, 2, 1], ['セゾンカード', 'VISA', 10, 4, 1], ['エポスカード（27日払い）', 'VISA', 27, 27, 1], ['エポスカード（4日払い）', 'VISA', 4, 4, 1],
+  ['三菱UFJカード', 'Mastercard', 15, 10, 1], ['ビューカード', 'VISA', 5, 4, 1], ['オリコカード', 'Mastercard', 31, 27, 1], ['Amazon Mastercard', 'Mastercard', 31, 26, 1]];
+$('#cPre').innerHTML = '<option value="">カード会社から選ぶ</option>' + CARD_PRE.map((c, i) => `<option value="${i}">${esc(c[0])}（${dayLab(c[2], '締め')}・翌月${dayLab(c[3], '払い')}）</option>`).join('') + '<option value="x">その他（自分で入力）</option>';
+$('#cPre').addEventListener('change', () => {
+  const c = CARD_PRE[$('#cPre').value];
+  if (c) { $('#cName').value = c[0].replace(/（.*）$/, ''); $('#cBrand').value = c[1]; $('#cClose').value = String(c[2]); $('#cPay').value = String(c[3]); $('#cPm').value = String(c[4]); }
+  $('#cPre').value = ''; $('#cClose').dispatchEvent(new Event('change'));
+  if (c) toast('一般的な締め日・支払日を入れました。会員サイトや明細と違うときは変えてください');
+});
 $('#cBrand').innerHTML = BRANDS.map(b => `<option>${b}</option>`).join('');
 $('#cClose').innerHTML = [...Array(31)].map((_, i) => `<option value="${i + 1}"${i === 30 ? ' selected' : ''}>${dayLab(i + 1, '締め')}</option>`).join('');
-$('#cPay').innerHTML = [...Array(31)].map((_, i) => `<option value="${i + 1}"${i === 26 ? ' selected' : ''}>${dayLab(i + 1, '払い')}</option>`).join('');
+$('#cPay').innerHTML = [...Array(31)].map((_, i) => `<option value="${i + 1}"${i === 26 ? ' selected' : ''}>${dayLab(i + 1, '')}</option>`).join('');
 function renderCards() {
   $('#csum').textContent = D.cards.length ? D.cards.length + '枚' : '';
   $('#clist').innerHTML = D.cards.map(c => `<div class="fr"><span>${brandTag(c)}${esc(cardName(c))}<small>${dayLab(c.close, '締め')} · ${c.pm === 2 ? '翌々月' : '翌月'}${dayLab(c.pay, '払い')}${D.cards.length > 1 && (D.set.mainCard || D.cards[0].id) === c.id ? ' · メイン' : ''}</small></span><span></span><span>${D.cards.length > 1 && (D.set.mainCard || D.cards[0].id) !== c.id ? `<button class="btn sm" data-cm="${esc(c.id)}">メイン</button>` : ''}<button class="btn sm" data-ce="${esc(c.id)}">編集</button><button class="x" data-cx="${esc(c.id)}" aria-label="削除">×</button></span></div>`).join('') || '<p class="p">まだありません</p>';
@@ -1134,7 +1147,7 @@ $('#cAdd').addEventListener('click', () => {
   const old = D.cards.find(c => c.id === CE.edit);
   if (old) Object.assign(old, v); else { if (D.cards.length >= 12) return toast('登録できるのは12枚までです'); D.cards.push({ id: newId(), ...v }); }
   toast((old ? '更新しました：' : '登録しました：') + v.name + (D.cards.length > 1 && !old ? '（記録するときにカードを選べます）' : ''));
-  CE.edit = null; $('#cName').value = ''; save(); renderSet();
+  CE.edit = null; $('#cName').value = ''; $('#cPre').value = ''; save(); renderSet();
 });
 $('#cCancel').addEventListener('click', () => { CE.edit = null; $('#cName').value = ''; renderSet(); });
 $('#clist').addEventListener('click', e => {

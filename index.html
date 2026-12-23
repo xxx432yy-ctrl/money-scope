@@ -123,7 +123,8 @@
     </div></details>
     <details class="grp" id="grpCard"><summary>クレジットカード<small id="csum"></small></summary><div class="in">
       <div id="clist"></div>
-      <label class="flab" for="cName">カードを登録</label>
+      <label class="flab" for="cPre">カードを登録</label>
+      <select class="inp" id="cPre" style="width:100%;margin-bottom:8px"></select>
       <div class="grid2">
         <input class="inp" id="cName" maxlength="20" placeholder="名前（例：楽天カード）">
         <select class="inp" id="cBrand" aria-label="ブランド"></select>
@@ -132,7 +133,7 @@
       </div>
       <p class="p" id="cHint"></p>
       <div class="brow"><button class="btn pri" id="cAdd">登録</button><button class="btn" id="cCancel" hidden>やめる</button></div>
-      <p class="p">カードの締め日と支払日は、カード会社のサイトや利用明細で確認できます。カード番号などは入力しません。</p>
+      <p class="p">カード会社を選ぶと一般的な締め日・支払日が入ります。カードや契約によって違うことがあるので、会員サイトや利用明細で確かめて、違うときは変えてください（登録後も「編集」で変えられます）。カード番号などは入力しません。</p>
     </div></details>
     <details class="grp"><summary>固定費<small id="fsum"></small></summary><div class="in">
       <div id="flist"></div>
