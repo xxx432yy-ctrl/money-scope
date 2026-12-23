@@ -10,7 +10,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="おこづかい">
-<meta name="theme-color" content="#ffb703">
+<meta name="theme-color" content="#5cc8ff">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
@@ -28,16 +28,16 @@
     <div class="note" id="due" hidden></div>
     <div class="kidsel" id="kSel"></div>
     <div class="cols">
-      <div class="col">
-        <div class="card hero" id="hero"></div>
+      <div class="col c1">
         <div class="card" id="recW">
-          <div class="h2r"><h2>お手伝いを記録</h2><input class="inp kdate" type="date" id="kDate" aria-label="お手伝いをした日"></div>
+          <div class="h2r"><h2>🙌 お手伝いしたら タップ！</h2><input class="inp kdate" type="date" id="kDate" aria-label="お手伝いをした日"></div>
           <div class="kgrid" id="kChores"></div>
         </div>
       </div>
-      <div class="col">
-        <div class="card" id="sumW"><h2>この月のまとめ</h2><div id="kSum"></div></div>
-        <div class="card" id="logW"><h2>記録</h2><div id="kLog"></div></div>
+      <div class="col c2">
+        <div class="card hero" id="hero"></div>
+        <div class="card" id="sumW"><h2>🏆 この月のがんばり</h2><div id="kSum"></div></div>
+        <div class="card" id="logW"><h2>📝 きろく</h2><div id="kLog"></div></div>
       </div>
     </div>
   </section>
@@ -45,20 +45,21 @@
   <section id="v-set" hidden>
     <div class="h2r"><button class="lnk" id="back">‹ もどる</button><span></span></div>
     <div class="card">
-      <h2>こども</h2>
-      <p class="p">毎月決まって渡す「基本のおこづかい」がなければ空欄のままにします。</p>
+      <h2>👧 こども</h2>
+      <p class="p">左の動物をタップすると、アイコンと色が変わります。毎月決まって渡す「基本のおこづかい」がなければ空欄のままにします。</p>
       <div id="kKids"></div>
       <div class="srow"><input class="inp" id="kN" placeholder="名前" maxlength="10" aria-label="こどもの名前"><input class="inp r" id="kB" inputmode="numeric" placeholder="基本 0円" aria-label="毎月の基本のおこづかい"><button class="x add" id="kAdd" aria-label="こどもを追加">＋</button></div>
     </div>
     <div class="card">
-      <h2>お手伝い（1回の金額）</h2>
+      <h2>🧹 お手伝い（1回の金額）</h2>
+      <p class="p">左の絵をタップすると変えられます。</p>
       <div id="kCh"></div>
       <div class="srow"><input class="inp" id="cN" placeholder="例：お皿洗い" maxlength="20" aria-label="お手伝いの名前"><input class="inp r" id="cA" inputmode="numeric" placeholder="金額" aria-label="1回の金額"><button class="x add" id="cAdd" aria-label="お手伝いを追加">＋</button></div>
     </div>
-    <div class="card"><h2>タブレット・iPhoneで共有<small id="ysum"></small></h2><div id="syncBox"></div></div>
-    <div class="card"><h2>Money Scope（家計簿）と連携<small id="lsum"></small></h2><div id="linkBox"></div></div>
+    <div class="card"><h2>📱 タブレット・iPhoneで共有<small id="ysum"></small></h2><div id="syncBox"></div></div>
+    <div class="card"><h2>📒 Money Scope（家計簿）と連携<small id="lsum"></small></h2><div id="linkBox"></div></div>
     <div class="card">
-      <h2>バックアップ</h2>
+      <h2>💾 バックアップ</h2>
       <div class="brow"><button class="btn" id="bkSave">バックアップを保存</button><label class="btn" for="bkFile">復元</label><input type="file" id="bkFile" accept=".json,application/json" hidden></div>
       <p class="p">バージョン <span id="ver"></span></p>
     </div>

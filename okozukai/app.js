@@ -3,7 +3,7 @@
 // ・記録はこの端末の localStorage（okz:data）に保存
 // ・「タブレット・iPhoneで共有」：Money Scope と同じ共有サーバーで、暗号化してから同期する（サーバーには中身が見えない）
 // ・「Money Scope と連携」：Money Scope の共有に「端末」として参加し、支払いを家計簿の支出として送る
-const VER = '1.0.0';
+const VER = '1.1.0';
 const SYNC_URL = 'https://money-scope-sync.xxx-432-yy.workers.dev';
 
 const $ = s => document.querySelector(s);
@@ -36,6 +36,15 @@ const LS = {
 let O = null;
 const S = { view: 'main', km: mk(today()), kid: '', kdate: '' };
 const KCAT = 'おこづかい';
+const AV = ['🐶', '🐱', '🐰', '🐻', '🐼', '🦊', '🐨', '🐯', '🦁', '🐸', '🐧', '🦄', '🐹', '🐵', '🦖', '🐬'];
+const KCOL = ['#ff5c8a', '#2f9bff', '#ff9f1a', '#22b573', '#8b5cf6', '#ff6b3d'];
+const EMS = ['🍽️', '👕', '🛁', '🗑️', '🛒', '🧹', '🍳', '🐶', '🌻', '🛏️', '👟', '📚', '🧺', '🪴', '🚗', '🧽', '⭐'];
+const EMAP = [[/皿|食器|茶碗/, '🍽️'], [/洗濯|服|たたむ|干す/, '👕'], [/風呂/, '🛁'], [/ゴミ|ごみ/, '🗑️'], [/買い物|おつかい|お使い/, '🛒'], [/掃除|そうじ|片付|片づけ|整理/, '🧹'], [/料理|ご飯|ごはん|配膳|食事/, '🍳'],
+  [/犬|猫|ペット|えさ|散歩/, '🐶'], [/花|水やり|植物/, '🌻'], [/布団|ふとん|ベッド/, '🛏️'], [/靴|くつ/, '👟'], [/勉強|宿題|本|読書/, '📚'], [/車/, '🚗']];
+const kAv = k => k.av || AV[Math.max(0, O.kids.indexOf(k)) % AV.length];
+const kCol = k => KCOL[(k.col ?? Math.max(0, O.kids.indexOf(k))) % KCOL.length];
+const hEm = h => h.em || (EMAP.find(([re]) => re.test(h.n)) || [, '⭐'])[1];
+const TILE = ['#ffe3ec', '#dff0ff', '#fff1d1', '#dcf7e9', '#ece4ff', '#ffe5d9'];
 const K_DEF = () => [['お皿洗い', 30], ['洗濯物をたたむ', 30], ['お風呂掃除', 50], ['ゴミ出し', 20], ['買い物の手伝い', 30], ['玄関掃除', 20]].map(([n, amt]) => ({ id: newId(), n, amt }));
 function blank() { return { v: 1, kids: [], chores: [], done: [], pay: [], link: null, msq: [], lastbk: null }; }
 function normalize(d) {
@@ -102,35 +111,39 @@ function renderMain() {
   if (!S.kdate || mk(S.kdate) !== m) S.kdate = m === cm ? T : (m < cm ? mEnd(m) : m + '-01');
   renderDue();
   $('#kSel').hidden = ks.length < 2;
-  $('#kSel').innerHTML = ks.map(k => `<button data-ks="${esc(k.id)}" aria-pressed="${k.id === S.kid}">${esc(k.n)}<small class="num">${yen(kCalc(k, m).due)}</small></button>`).join('');
+  $('#kSel').innerHTML = ks.map(k => `<button data-ks="${esc(k.id)}" aria-pressed="${k.id === S.kid}" style="--kc:${kCol(k)}"><span class="av">${kAv(k)}</span><span>${esc(k.n)}<small class="num">${yen(kCalc(k, m).due)}</small></span></button>`).join('');
   for (const id of ['recW', 'sumW', 'logW']) $('#' + id).hidden = !ks.length;
   const hero = $('#hero');
   if (!ks.length) {
-    hero.innerHTML = `<h2>お手伝いでおこづかい</h2><p class="p">お手伝いをしたらボタンをタップして記録。月末に合計を支払います。${O.link ? '支払うと Money Scope の家計簿にも記録されます。' : ''}</p><p class="p">まず、こどもの名前を登録してください。ほかの端末ですでに使っている場合は「設定 → タブレット・iPhoneで共有」から参加できます。</p><div class="brow"><button class="btn red" id="goSet">はじめる</button></div>`;
+    hero.style.removeProperty('--kc');
+    hero.innerHTML = `<div class="welcome">🐷💰✨</div><h2>お手伝いでおこづかい</h2><p class="p">お手伝いをしたらボタンをタップして記録。月末に合計を支払います。${O.link ? '支払うと Money Scope の家計簿にも記録されます。' : ''}</p><p class="p">まず、こどもの名前を登録してください。ほかの端末ですでに使っている場合は「設定 → タブレット・iPhoneで共有」から参加できます。</p><div class="brow"><button class="btn red" id="goSet">はじめる</button></div>`;
     return;
   }
   const k = kidOf(S.kid), c = kCalc(k, m), ended = m < cm, isLast = m === cm && dnum(mEnd(m)) - dnum(T) <= 2;
   const st = c.due === 0 ? '' : c.rest <= 0 ? '<span class="pill good">支払い済み</span>' : c.paid ? `<span class="pill bad">追加分 ${yen(c.rest)} が未払い</span>` : ended ? '<span class="pill bad">未払い</span>' : '';
   const pays = kPays(k.id, m).sort((a, b) => a.ts - b.ts).map(p => `<div class="fr"><span>${md(p.date)} に支払い<small>${p.ms ? 'Money Scope に記録' : '家計簿には記録していません'}</small></span><span class="num">${yen(p.amt)}</span><button class="x" data-pu="${esc(p.id)}" aria-label="この支払いを取り消す">×</button></div>`).join('');
-  hero.innerHTML = `<div class="h2r"><span class="lab">${esc(k.n)} · ${Number(m.slice(5))}月のおこづかい</span>${st}</div>
-    <div class="big num">${yen(c.due)}</div>
+  hero.style.setProperty('--kc', kCol(k));
+  const stars = c.done.length ? '⭐'.repeat(Math.min(c.done.length, 15)) + (c.done.length > 15 ? ` <b>×${c.done.length}</b>` : '') : '';
+  hero.innerHTML = `<div class="h2r"><span class="htl"><span class="av">${kAv(k)}</span><span><b>${esc(k.n)}</b><small>${Number(m.slice(5))}月のおこづかい</small></span></span>${st}</div>
+    <div class="bank"><span class="pig" aria-hidden="true">🐷</span><span class="big num" id="bigAmt">${yen(c.due)}</span></div>
+    ${stars ? `<div class="stars" aria-label="お手伝い ${c.done.length}回">${stars}</div>` : ''}
     <div class="eq"><span>基本のおこづかい</span><span class="num">${yen(c.base)}</span><span>お手伝い ${c.done.length}回</span><span class="num">${yen(c.work)}</span>${c.paid ? `<span>支払い済み</span><span class="num">−${yen(c.paid)}</span>` : ''}<span class="tot">${c.paid ? 'これから支払う' : '合計'}</span><span class="num tot">${yen(Math.max(0, c.paid ? c.rest : c.due))}</span></div>
     ${pays ? `<div class="pays">${pays}</div>` : ''}
     ${c.rest > 0 && m <= cm ? `<div class="brow" style="margin-bottom:0"><button class="btn red" id="pay" style="flex:1">${yen(c.rest)} を${c.paid ? '追加で' : ''}支払う</button></div><p class="p">${O.link ? (O.link.st === 'ok' ? '支払うと Money Scope の家計簿にも「おこづかい」の支出として記録されます。' : 'Money Scope で連携の許可がまだです。許可されると家計簿に記録されます。') : 'Money Scope と連携すると、家計簿にも自動で記録できます（設定）。'}${!ended && !isLast ? ' 月末にまとめて支払うのがおすすめです。' : ''}</p>` : ''}
     ${m > cm ? '<p class="p">まだ始まっていない月です</p>' : ''}`;
   const di = $('#kDate'); di.value = S.kdate; di.min = m + '-01'; di.max = mEnd(m) < T ? mEnd(m) : T;
   const cnt = {}; for (const x of c.done) if (x.date === S.kdate) cnt[x.cid] = (cnt[x.cid] || 0) + 1;
-  $('#kChores').innerHTML = chores().map(h => `<button data-kc="${esc(h.id)}"${m > cm ? ' disabled' : ''}><b>${esc(h.n)}</b><small class="num">${yen(h.amt)}</small>${cnt[h.id] ? `<i class="kcnt">${cnt[h.id]}</i>` : ''}</button>`).join('')
-    + '<button class="kadd" id="goSet2">＋ お手伝いを追加</button>';
+  $('#kChores').innerHTML = chores().map((h, i) => `<button data-kc="${esc(h.id)}"${m > cm ? ' disabled' : ''} style="--tc:${TILE[i % TILE.length]}"><span class="em" aria-hidden="true">${hEm(h)}</span><b>${esc(h.n)}</b><small class="num">${yen(h.amt)}</small>${cnt[h.id] ? `<i class="kcnt">${cnt[h.id]}</i>` : ''}</button>`).join('')
+    + '<button class="kadd" id="goSet2">＋ ふやす</button>';
   const by = {}; for (const x of c.done) { const b = by[x.n] = by[x.n] || { n: 0, amt: 0 }; b.n++; b.amt += x.amt; }
-  $('#kSum').innerHTML = Object.entries(by).sort((a, b) => b[1].amt - a[1].amt).map(([n, b]) => `<div class="fr"><span>${esc(n)}</span><span class="lab">${b.n}回</span><span class="num">${yen(b.amt)}</span></div>`).join('') || '<p class="empty">まだ記録がありません</p>';
+  $('#kSum').innerHTML = Object.entries(by).sort((a, b) => b[1].amt - a[1].amt).map(([n, b]) => `<div class="fr"><span>${esc(n)}</span><span class="lab">${'⭐'.repeat(Math.min(b.n, 5))}${b.n > 5 ? '…' : ''} ${b.n}回</span><span class="num">${yen(b.amt)}</span></div>`).join('') || '<p class="empty">まだ記録がありません</p>';
   const g = {}; for (const x of [...c.done].sort((a, b) => b.date.localeCompare(a.date) || b.ts - a.ts)) (g[x.date] = g[x.date] || []).push(x);
   $('#kLog').innerHTML = Object.keys(g).map(d => `<div class="day"><span>${dlabel(d)}</span><span class="num">${yen(g[d].reduce((s, x) => s + x.amt, 0))}</span></div>`
     + g[d].map(x => `<div class="fr"><span>${esc(x.n)}</span><span class="num">${yen(x.amt)}</span><button class="x" data-kx="${esc(x.id)}" aria-label="${esc(x.n)}の記録を取り消す">×</button></div>`).join('')).join('') || '<p class="empty">お手伝いをしたら「お手伝いを記録」のボタンをタップ</p>';
 }
 function renderSet() {
-  $('#kKids').innerHTML = kids().map(k => `<div class="srow"><input class="inp" data-kn="${esc(k.id)}" value="${esc(k.n)}" maxlength="10" aria-label="名前"><input class="inp r num" inputmode="numeric" data-kb="${esc(k.id)}" value="${k.base ? k.base.toLocaleString('ja-JP') : ''}" placeholder="基本 0円" aria-label="${esc(k.n)}の基本のおこづかい"><button class="x" data-kd="${esc(k.id)}" aria-label="${esc(k.n)}を削除">×</button></div>`).join('');
-  $('#kCh').innerHTML = chores().map(h => `<div class="srow"><input class="inp" data-hn="${esc(h.id)}" value="${esc(h.n)}" maxlength="20" aria-label="お手伝いの名前"><input class="inp r num" inputmode="numeric" data-ha="${esc(h.id)}" value="${h.amt.toLocaleString('ja-JP')}" aria-label="${esc(h.n)}の金額"><button class="x" data-hd="${esc(h.id)}" aria-label="${esc(h.n)}を削除">×</button></div>`).join('') || '<p class="p">まだありません。こどもを登録すると例が入ります。</p>';
+  $('#kKids').innerHTML = kids().map(k => `<div class="srow s4"><button class="avb" data-ka="${esc(k.id)}" style="--kc:${kCol(k)}" aria-label="${esc(k.n)}のアイコンと色を変える">${kAv(k)}</button><input class="inp" data-kn="${esc(k.id)}" value="${esc(k.n)}" maxlength="10" aria-label="名前"><input class="inp r num" inputmode="numeric" data-kb="${esc(k.id)}" value="${k.base ? k.base.toLocaleString('ja-JP') : ''}" placeholder="基本 0円" aria-label="${esc(k.n)}の基本のおこづかい"><button class="x" data-kd="${esc(k.id)}" aria-label="${esc(k.n)}を削除">×</button></div>`).join('');
+  $('#kCh').innerHTML = chores().map(h => `<div class="srow s4"><button class="avb em" data-he="${esc(h.id)}" aria-label="${esc(h.n)}の絵を変える">${hEm(h)}</button><input class="inp" data-hn="${esc(h.id)}" value="${esc(h.n)}" maxlength="20" aria-label="お手伝いの名前"><input class="inp r num" inputmode="numeric" data-ha="${esc(h.id)}" value="${h.amt.toLocaleString('ja-JP')}" aria-label="${esc(h.n)}の金額"><button class="x" data-hd="${esc(h.id)}" aria-label="${esc(h.n)}を削除">×</button></div>`).join('') || '<p class="p">まだありません。こどもを登録すると例が入ります。</p>';
   renderSync(); renderLink();
   $('#ver').textContent = VER;
 }
@@ -150,7 +163,7 @@ $('#v-main').addEventListener('click', e => {
   if (b.dataset.kc) {
     const h = chores().find(x => x.id === b.dataset.kc), k = kidOf(S.kid); if (!h || !k) return;
     const x = { id: newId(), kid: k.id, cid: h.id, n: h.n, amt: h.amt, date: S.kdate, ts: Date.now() };
-    O.done.push(x); reSave();
+    O.done.push(x); reSave(); burst(b.dataset.kc, '+' + yen(h.amt), hEm(h));
     toast(k.n + '：' + h.n + ' ' + yen(h.amt) + (S.kdate === today() ? '' : '（' + md(S.kdate) + '）'), () => { x.del = 1; reSave(); });
     return;
   }
@@ -168,7 +181,7 @@ function payNow() {
   const p = { id, kid: k.id, m, amt: c.rest, date: T, ts: Date.now(), iid: 'okz' + id, ms };
   O.pay.push(p);
   if (ms) msSend(p, true);
-  reSave();
+  reSave(); party(kAv(k) + ' ' + k.n, yen(c.rest));
   toast(k.n + ' に ' + yen(c.rest) + ' 支払いました' + (ms ? '（家計簿にも記録）' : ''), () => unpay(p));
 }
 // Money Scope の明細の形
@@ -181,7 +194,7 @@ $('#v-set').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.id === 'kAdd') {
     const n = $('#kN').value.trim().slice(0, 10); if (!n) { $('#kN').focus(); return toast('名前を入れてください'); }
-    const k = { id: newId(), n, base: digits($('#kB').value), from: mk(today()) };
+    const k = { id: newId(), n, base: digits($('#kB').value), from: mk(today()), av: AV[O.kids.length % AV.length], col: O.kids.length % KCOL.length };
     O.kids.push(k); if (!O.chores.length) O.chores = K_DEF();
     S.kid = k.id; $('#kN').value = $('#kB').value = ''; reSave(); toast(n + ' を登録しました。お手伝いの金額も確認してください');
   }
@@ -190,6 +203,8 @@ $('#v-set').addEventListener('click', e => {
     O.chores.push({ id: newId(), n, amt }); $('#cN').value = $('#cA').value = ''; reSave();
   }
   if (b.dataset.kd) { const k = kidOf(b.dataset.kd); if (!k || !confirm(k.n + ' を削除しますか？')) return; k.del = 1; reSave(); toast('削除しました', () => { delete k.del; reSave(); }); }
+  if (b.dataset.ka) { const k = kidOf(b.dataset.ka); if (!k) return; const i = AV.indexOf(kAv(k)); k.av = AV[(i + 1) % AV.length]; k.col = (KCOL.indexOf(kCol(k)) + 1) % KCOL.length; reSave(); return; }
+  if (b.dataset.he) { const h = chores().find(x => x.id === b.dataset.he); if (!h) return; h.em = EMS[(EMS.indexOf(hEm(h)) + 1) % EMS.length]; reSave(); return; }
   if (b.dataset.hd) { const h = O.chores.find(x => x.id === b.dataset.hd); if (!h) return; h.del = 1; reSave(); toast('「' + h.n + '」を削除しました', () => { delete h.del; reSave(); }); }
 });
 $('#v-set').addEventListener('input', e => { const t = e.target; if (t.dataset.kb != null || t.dataset.ha != null || t.id === 'kB' || t.id === 'cA') fmtIn(t); });
@@ -218,6 +233,24 @@ $('#bkFile').addEventListener('change', async e => {
   if (!confirm('いまの記録をバックアップの内容で置き換えますか？')) return;
   const keep = { _sync: O._sync, link: O.link, msq: O.msq }; O = normalize({ ...d, ...keep }); if (!keep._sync) delete O._sync; reSave(); toast('復元しました');
 });
+
+// ---------- うれしい演出（動きを減らす設定のときは控えめ） ----------
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function burst(cid, label, em) {
+  const btn = document.querySelector(`[data-kc="${CSS.escape(cid)}"]`); if (!btn) return;
+  const r = btn.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+  const add = (html, cls, dx, dy, delay) => { const el = document.createElement('div'); el.className = 'fx ' + cls; el.innerHTML = html; el.style.left = x + 'px'; el.style.top = y + 'px'; el.style.setProperty('--dx', dx + 'px'); el.style.setProperty('--dy', dy + 'px'); el.style.animationDelay = delay + 'ms'; document.body.appendChild(el); setTimeout(() => el.remove(), 1400 + delay); };
+  add(label, 'plus', 0, -90, 0);
+  if (!calm()) for (let i = 0; i < 8; i++) { const a = Math.PI * 2 * i / 8 + Math.random() * .4, d = 60 + Math.random() * 50; add(['⭐', '✨', '💖', em, '🪙'][i % 5], 'spark', Math.cos(a) * d, Math.sin(a) * d, i * 15); }
+  const big = $('#bigAmt'); if (big) { big.classList.remove('bump'); void big.offsetWidth; big.classList.add('bump'); }
+  const nb = document.querySelector(`[data-kc="${CSS.escape(cid)}"]`); if (nb) { nb.classList.add('pop'); }
+}
+function party(who, amt) {
+  const el = document.createElement('div'); el.className = 'party'; el.setAttribute('role', 'status');
+  el.innerHTML = `<div class="pbox"><div class="pe">🎉</div><b>${esc(who)}</b><div class="pa num">${esc(amt)}</div><div class="pt">おこづかい、どうぞ！</div></div>`;
+  if (!calm()) for (let i = 0; i < 24; i++) { const c = document.createElement('i'); c.className = 'cf'; c.textContent = ['🎊', '⭐', '🪙', '💖', '✨', '🎈'][i % 6]; c.style.left = Math.random() * 100 + '%'; c.style.animationDelay = Math.random() * 400 + 'ms'; c.style.animationDuration = 1400 + Math.random() * 900 + 'ms'; el.appendChild(c); }
+  el.addEventListener('click', () => el.remove()); document.body.appendChild(el); setTimeout(() => el.remove(), 2600);
+}
 
 // ---------- トースト ----------
 let tt, undoFn = null;
