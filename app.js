@@ -1,7 +1,7 @@
 /* Money Scope — 端末内だけで動く家計簿。記録は localStorage（任意で AES-GCM 暗号化）にのみ保存し、外部へは送信しない。 */
 'use strict';
 {
-const VER = '1.18.0';
+const VER = '1.19.0';
 
 // ---------- 小さな道具 ----------
 const $ = s => document.querySelector(s);
@@ -2272,7 +2272,23 @@ async function kOpenApp(b) {
   } catch (_) { b.disabled = false; toast('おこづかいアプリを開けませんでした（通信を確認してください）'); }
 }
 $('#kOpenApp').addEventListener('click', e => kOpenApp(e.currentTarget));
-async function ksInvite() { const c = D.kroom, inv = rnd(32); await ksApi(c, 'invite', { inv }); KS.invite = { code: 'OK1-' + c.room + c.sec + inv, exp: Date.now() + 24 * 3600e3 }; }
+// かんたんコード（8文字）：Amazon Kids の中など、長い招待コードを貼り付けられないタブレット用。
+// コードから決まる一時的な共有スペースに、招待コードを暗号化して置く。タブレットが受け取ったらそのスペースは消える。
+// コードを当てられても、Money Scope で「許可」を押さない限りつながらない
+const PAIR_ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const pairNew = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), v => PAIR_ABC[v & 31]).join('').replace(/^(.{4})/, '$1-');
+async function pairKeys(code) {
+  const n = String(code).toUpperCase().replace(/[^A-Z0-9]/g, ''), h = async l => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(l + n)));
+  return { room: u64((await h('okz-pair-room:')).subarray(0, 16)), tk: u64(await h('okz-pair-tk:')), sec: u64(await h('okz-pair-key:')), id: 'pair' };
+}
+async function ksInvite() {
+  const c = D.kroom, inv = rnd(32), code = 'OK1-' + c.room + c.sec + inv; await ksApi(c, 'invite', { inv });
+  if (KS.invite && KS.invite.pk) ksApi(KS.invite.pk, 'leave', {}).catch(() => {});
+  let short = '', pk = null;
+  try { short = pairNew(); pk = await pairKeys(short); await ksApi(pk, 'create', { tk: pk.tk, id: 'pair', nm: await ksSeal(pk, 'pair') }); await ksApi(pk, 'snap', { seq: 0, ct: await ksSeal(pk, { code }) }, 'PUT'); }
+  catch (_) { short = ''; pk = null; }
+  KS.invite = { code, short, pk, exp: Date.now() + 24 * 3600e3 };
+}
 function renderKidLink() {
   const g = $('#kTabG'), box = $('#kTab'); if (!g) return;
   g.hidden = !SYNC_ON; if (!SYNC_ON) return;
@@ -2289,9 +2305,9 @@ function renderKidLink() {
   const st = KS.err === 'offline' ? 'オフライン（つながったら同期します）' : KS.err ? '同期できませんでした（あとでもう一度試します）' : KS.last ? '同期済み ' + new Date(KS.last).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' }) : '同期中…';
   box.innerHTML = `<p class="p ${KS.err ? 'exp' : ''}">${st}</p>
     <div>${KS.members.map(m => `<div class="fr"><span>${esc(m.name)}${m.st === 'pending' ? '<small class="exp">つなぐのを希望しています</small>' : `<small>最終 ${kAgo(m.seen)}</small>`}</span><span></span><span class="nw">${m.st === 'pending' ? `<button class="btn sm red" data-kok="${esc(m.id)}">許可</button> <button class="btn sm" data-krm="${esc(m.id)}">断る</button>` : `<button class="btn sm" data-krm="${esc(m.id)}">外す</button>`}</span></div>`).join('') || '<p class="p">まだタブレットはつながっていません。</p>'}</div>
-    ${KS.invite && KS.invite.exp > Date.now() ? `<label class="flab" for="ksInv">招待コード（24時間有効・1回だけ使えます）</label><textarea class="inp" id="ksInv" rows="3" readonly>${KS.invite.code}</textarea>
+    ${KS.invite && KS.invite.exp > Date.now() ? `${KS.invite.short ? `<span class="flab">かんたんコード（24時間有効・1回だけ）</span><div class="kpair num">${KS.invite.short}</div><p class="p">タブレットで打ちこみます（Amazon Kids の中など、貼り付けができないとき用）。</p>` : ''}<label class="flab" for="ksInv">招待コード（24時間有効・1回だけ使えます）</label><textarea class="inp" id="ksInv" rows="3" readonly>${KS.invite.code}</textarea>
       <div class="brow"><button class="btn sm" id="ksCopy">コピー</button>${navigator.share ? '<button class="btn sm" id="ksShare">送る</button>' : ''}</div>
-      <p class="p">タブレットで「おこづかい」アプリの設定を開き、このコードを貼り付けて「つなぐ」を押します。このあと、ここに出る「許可」を押してください。</p>`
+      <p class="p">タブレットで「おこづかい」アプリの設定を開き、かんたんコードを打ちこむか招待コードを貼り付けて「つなぐ」を押します。このあと、ここに出る「許可」を押してください。</p>`
       : '<div class="brow"><button class="btn" id="ksInvite">タブレットを招待</button></div>'}
     <div class="brow"><button class="btn sm dan" id="ksStop">タブレットとつなぐのをやめる</button></div>`;
 }
@@ -2299,7 +2315,7 @@ $('#kTab').addEventListener('click', async e => {
   const t = e.target.closest('button'); if (!t || t.disabled) return;
   t.disabled = true;
   try {
-    if (t.id === 'ksStart') { await ksCreate(); await ksInvite(); toast('招待コードを出しました。タブレットに送ってください'); }
+    if (t.id === 'ksStart') { await ksCreate(); await ksInvite(); toast(KS.invite.short ? 'かんたんコードを出しました。タブレットで打ちこんでください' : '招待コードを出しました。タブレットに送ってください'); }
     if (t.id === 'ksInvite') await ksInvite();
     if (t.id === 'ksCopy') { try { await navigator.clipboard.writeText(KS.invite.code); toast('コピーしました'); } catch (_) { $('#ksInv').select(); toast('長押ししてコピーしてください'); } }
     if (t.id === 'ksShare') await navigator.share({ text: 'おこづかいアプリの招待コード（タブレットの「おこづかい」アプリの設定に貼り付けてください）\n' + KS.invite.code }).catch(() => {});

@@ -4,7 +4,7 @@
 //   管理アカウント（親の iPhone）：Money Scope の「おこづかい」タブから開いたときだけ。支払い・取り消し・びん・カード・設定ができ、こどもの画面にも切り替えられる
 // ・Money Scope が作った「こども用の共有」で同期する。記録は端末で暗号化してから送る（サーバーには中身が見えない）
 // ・家計簿の中身は受け取らない。管理アカウントで支払うと、家計簿の明細は Money Scope が作る
-const VER = '2.2.0';
+const VER = '2.3.0';
 // 「ためる」の豚の貯金箱と「おみせ」の屋台（絵文字では意味がずれるので自作の絵）
 const PIG = '<svg class="kic" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="10" r="7" fill="#ffc93c" stroke="#e0a100" stroke-width="2"/><path d="M11 37c-5-1-6 5-2 6" fill="none" stroke="#ff6f9c" stroke-width="3" stroke-linecap="round"/><rect x="19" y="46" width="8" height="12" rx="3" fill="#ff6f9c"/><rect x="38" y="46" width="8" height="12" rx="3" fill="#ff6f9c"/><ellipse cx="32" cy="38" rx="22" ry="17" fill="#ff8fb1"/><path d="M18 27 15 14l12 8z" fill="#ff6f9c"/><rect x="25" y="21" width="13" height="4" rx="2" fill="#c2456f"/><ellipse cx="54" cy="40" rx="6" ry="5.5" fill="#ff6f9c"/><circle cx="52.5" cy="40" r="1.3" fill="#c2456f"/><circle cx="56" cy="40" r="1.3" fill="#c2456f"/><circle cx="44" cy="32" r="2.6" fill="#1f2a44"/></svg>';
 const STALL = '<svg class="kic" viewBox="0 0 64 64" aria-hidden="true"><rect x="11" y="22" width="5" height="36" rx="2" fill="#b07a4a"/><rect x="48" y="22" width="5" height="36" rx="2" fill="#b07a4a"/><path d="M5 12 32 3l27 9z" fill="#ff3d6e"/><rect x="5" y="12" width="13.5" height="10" fill="#ff5c8a"/><rect x="18.5" y="12" width="13.5" height="10" fill="#fff"/><rect x="32" y="12" width="13.5" height="10" fill="#ff5c8a"/><rect x="45.5" y="12" width="13.5" height="10" fill="#fff"/><circle cx="11.75" cy="22" r="6.75" fill="#ff5c8a"/><circle cx="25.25" cy="22" r="6.75" fill="#fff"/><circle cx="38.75" cy="22" r="6.75" fill="#ff5c8a"/><circle cx="52.25" cy="22" r="6.75" fill="#fff"/><circle cx="24" cy="35" r="4.5" fill="#ff3d6e"/><circle cx="33" cy="35" r="4.5" fill="#22b573"/><circle cx="42" cy="35" r="4.5" fill="#ffc93c"/><rect x="6" y="39" width="52" height="5" rx="2" fill="#e08a2a"/><rect x="9" y="44" width="46" height="14" rx="2" fill="#ffb347"/></svg>';
@@ -616,13 +616,25 @@ async function syTick(force) {
   }
 }
 function syLater(ms) { clearTimeout(SY.timer); SY.timer = setTimeout(() => syTick(), ms); }
+// かんたんコード（Money Scope の招待で出る8文字）から、長い招待コードを受け取る（Money Scope と同じ決め方）
+const isPair = v => /^[A-Za-z0-9]{4}[\s-]?[A-Za-z0-9]{4}$/.test(String(v).trim());
+async function pairKeys(code) {
+  const n = String(code).toUpperCase().replace(/[^A-Z0-9]/g, ''), h = async l => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(l + n)));
+  return { room: u64((await h('okz-pair-room:')).subarray(0, 16)), tk: u64(await h('okz-pair-tk:')), sec: u64(await h('okz-pair-key:')) };
+}
 async function syJoin(code, name) {
+  let pk = null;
+  if (isPair(code)) {
+    try { pk = await pairKeys(code); const r = await api(pk, 'pull', { after: -1 }, 'GET'); if (!r.snap) throw new Error('none'); code = (await unseal(pk, INFO_OKZ, r.snap.ct)).code || ''; }
+    catch (e) { toast(e.status === 401 || e.message === 'none' ? 'かんたんコードがちがうか、もう使われています。Money Scope で新しいコードを出してください' : '通信できませんでした。インターネットにつながっているか確認してください'); return false; }
+  }
   if (/MS1-/.test(code)) { toast('これは家計簿の共有のコードです。Money Scope の「おこづかい → こども用タブレット」で出したコード（OK1-）を貼り付けてください'); return false; }
   const c = parseCode(code, 'OK1'); if (!c) { toast('招待コードの形が正しくありません'); return false; }
   O._sync = { room: c.room, sec: c.sec, tk: rnd(32), id: rnd(9), st: 'pending', seq: -1, h: {}, t: {}, q: [], init: false };
   const s = O._sync;
   try { await api(s, 'join', { inv: c.inv, tk: s.tk, id: s.id, nm: await seal(s, INFO_OKZ, name) }); }
   catch (e) { delete O._sync; toast(e.code === 'invite' ? 'この招待コードは使えません（期限切れか使用済み）。新しいコードを出してください' : e.code === 'full' ? 'これ以上参加できません' : '参加できませんでした（通信を確認してください）'); return false; }
+  if (pk) api(pk, 'leave', {}).catch(() => {}); // かんたんコードは1回だけ
   const keep = O._sync; O = blank(); O._sync = keep;
   flush(); return true;
 }
@@ -638,9 +650,9 @@ function renderSync() {
   if (!s || s.st === 'gone') {
     const keepNm = $('#yName') ? $('#yName').value : '', keepCode = $('#yCode') ? $('#yCode').value : '';
     box.innerHTML = `${s ? '<p class="p exp">Money Scope でこの端末のつながりが外されました。もう一度つなぐには、新しい招待コードが必要です。</p>' : ''}
-      <ol class="p" style="padding-left:1.2em;margin:4px 0 8px"><li>保護者の Money Scope で「おこづかい」タブを開く</li><li>「こども用タブレット」の「タブレットを招待」で出たコード（OK1- で始まる）を、この端末に送る</li><li>下に貼り付けて「つなぐ」</li><li>Money Scope に出る「許可」を押す</li></ol>
+      <ol class="p" style="padding-left:1.2em;margin:4px 0 8px"><li>保護者の Money Scope で「おこづかい」タブを開く</li><li>「こども用タブレット」の「タブレットを招待」を押す</li><li>出てきた「かんたんコード」（8文字）を下に打ちこむか、招待コード（OK1- で始まる）を貼り付けて「つなぐ」</li><li>Money Scope に出る「許可」を押す</li></ol>
       <label class="flab" for="yName">この端末の名前</label><input class="inp" id="yName" maxlength="20" placeholder="例：リビングのタブレット">
-      <label class="flab" for="yCode">招待コード</label><textarea class="inp" id="yCode" rows="3" placeholder="OK1- で始まるコード"></textarea>
+      <label class="flab" for="yCode">招待コード</label><textarea class="inp" id="yCode" rows="3" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="かんたんコード（例：K7MP-3XQA）または OK1- で始まるコード"></textarea>
       <div class="brow"><button class="btn sm" id="yPaste">貼り付け</button><button class="btn red" id="yJoinGo">つなぐ</button></div>`;
     $('#yName').value = keepNm; $('#yCode').value = keepCode;
     return;
