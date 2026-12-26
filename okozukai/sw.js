@@ -1,5 +1,5 @@
 // おこづかい：オフラインで起動するためのキャッシュ。記録データはここを通らない。
-const CACHE = 'okozukai-v2.3.3';
+const CACHE = 'okozukai-v2.3.4';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'app.css', 'app.js', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png'];
 self.addEventListener('install', e => {
   // 新しいバージョンは待たずにすぐ使う（開いたままの画面があっても入れかわる）

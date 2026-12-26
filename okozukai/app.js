@@ -4,7 +4,7 @@
 //   管理アカウント（親の iPhone）：Money Scope の「おこづかい」タブから開いたときだけ。支払い・取り消し・びん・カード・設定ができ、こどもの画面にも切り替えられる
 // ・Money Scope が作った「こども用の共有」で同期する。記録は端末で暗号化してから送る（サーバーには中身が見えない）
 // ・家計簿の中身は受け取らない。管理アカウントで支払うと、家計簿の明細は Money Scope が作る
-const VER = '2.3.3';
+const VER = '2.3.4';
 // 「ためる」の豚の貯金箱と「おみせ」の屋台（絵文字では意味がずれるので自作の絵）
 const PIG = '<svg class="kic" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="10" r="7" fill="#ffc93c" stroke="#e0a100" stroke-width="2"/><path d="M11 37c-5-1-6 5-2 6" fill="none" stroke="#ff6f9c" stroke-width="3" stroke-linecap="round"/><rect x="19" y="46" width="8" height="12" rx="3" fill="#ff6f9c"/><rect x="38" y="46" width="8" height="12" rx="3" fill="#ff6f9c"/><ellipse cx="32" cy="38" rx="22" ry="17" fill="#ff8fb1"/><path d="M18 27 15 14l12 8z" fill="#ff6f9c"/><rect x="25" y="21" width="13" height="4" rx="2" fill="#c2456f"/><ellipse cx="54" cy="40" rx="6" ry="5.5" fill="#ff6f9c"/><circle cx="52.5" cy="40" r="1.3" fill="#c2456f"/><circle cx="56" cy="40" r="1.3" fill="#c2456f"/><circle cx="44" cy="32" r="2.6" fill="#1f2a44"/></svg>';
 const STALL = '<svg class="kic" viewBox="0 0 64 64" aria-hidden="true"><rect x="11" y="22" width="5" height="36" rx="2" fill="#b07a4a"/><rect x="48" y="22" width="5" height="36" rx="2" fill="#b07a4a"/><path d="M5 12 32 3l27 9z" fill="#ff3d6e"/><rect x="5" y="12" width="13.5" height="10" fill="#ff5c8a"/><rect x="18.5" y="12" width="13.5" height="10" fill="#fff"/><rect x="32" y="12" width="13.5" height="10" fill="#ff5c8a"/><rect x="45.5" y="12" width="13.5" height="10" fill="#fff"/><circle cx="11.75" cy="22" r="6.75" fill="#ff5c8a"/><circle cx="25.25" cy="22" r="6.75" fill="#fff"/><circle cx="38.75" cy="22" r="6.75" fill="#ff5c8a"/><circle cx="52.25" cy="22" r="6.75" fill="#fff"/><circle cx="24" cy="35" r="4.5" fill="#ff3d6e"/><circle cx="33" cy="35" r="4.5" fill="#22b573"/><circle cx="42" cy="35" r="4.5" fill="#ffc93c"/><rect x="6" y="39" width="52" height="5" rx="2" fill="#e08a2a"/><rect x="9" y="44" width="46" height="14" rx="2" fill="#ffb347"/></svg>';
@@ -681,7 +681,6 @@ function renderSync() {
   box.innerHTML = `<p class="p ${SY.err ? 'exp' : ''}"><b>Money Scope とつながっています</b><br>${st}${s.q.length ? ' · 未送信 ' + s.q.length + '件' : ''}</p>
     <p class="p">こども・お手伝い・金額の変更、支払い、記録の取り消しは、保護者の Money Scope の「おこづかい」タブで行います。この端末のつながりを外すのも Money Scope からです。</p>`;
 }
-{ const base = renderSync; renderSync = function () { const box = $('#syncBox'), busy = box.contains(document.activeElement) && document.activeElement.matches('input,textarea'); base(); if (!busy && !box.querySelector('.probe')) box.insertAdjacentHTML('beforeend', probeHtml()); }; }
 $('#syncBox').addEventListener('click', async e => {
   const t = e.target.closest('button'); if (!t || t.disabled) return;
   const done = () => { t.disabled = false; renderSync(); };
@@ -877,33 +876,6 @@ $('#v-adm').addEventListener('click', e => {
   if (d.acx) { const x = O.card.find(y => y.id === d.acx); if (x && confirm('このカードを消しますか？（ボーナスの計算も変わります）')) undoDel(x, '消しました'); }
 });
 
-// ---------- 保存のチェック：ブラウザを閉じても記録が残るか（Amazon Kids のブラウザなどで確かめる） ----------
-// 開くたびに4つの保存場所へ時刻を書き、次に開いたとき前回の時刻が読めるかを設定画面に出す（中身は時刻だけ）
-const PROBE = { r: null };
-async function probe() {
-  const now = String(Date.now()), r = {};
-  try { r.ls = localStorage.getItem('okz:probe'); localStorage.setItem('okz:probe', now); } catch (_) { r.ls = 'err'; }
-  try { const m = document.cookie.match(/(?:^|; )okzp=(\d+)/); r.ck = m ? m[1] : null; document.cookie = 'okzp=' + now + '; max-age=31536000; path=' + location.pathname.replace(/[^/]*$/, '') + '; SameSite=Strict; Secure'; } catch (_) { r.ck = 'err'; }
-  r.idb = await new Promise(res => {
-    try {
-      const q = indexedDB.open('okz-probe', 1);
-      q.onupgradeneeded = () => q.result.createObjectStore('k');
-      q.onsuccess = () => { try { const st = q.result.transaction('k', 'readwrite').objectStore('k'), g = st.get('t'); g.onsuccess = () => { st.put(now, 't'); res(g.result || null); }; g.onerror = () => res('err'); } catch (_) { res('err'); } };
-      q.onerror = () => res('err');
-    } catch (_) { res('err'); }
-  });
-  try { const c = await caches.open('okzprobe'), x = await c.match('probe'); r.cs = x ? await x.text() : null; await c.put('probe', new Response(now)); } catch (_) { r.cs = 'err'; }
-  try { r.per = navigator.storage && navigator.storage.persisted ? await navigator.storage.persisted() : null; } catch (_) { r.per = null; }
-  r.data = !!LS.get('okz:data');
-  PROBE.r = r; if (S.view === 'set') renderSync();
-}
-function probeHtml() {
-  const r = PROBE.r; if (!r) return '';
-  const f = v => v === 'err' ? '× 使えない' : v ? '○ 残っていた（' + new Date(Number(v)).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + '）' : '− 前回の記録なし';
-  return `<div class="probe"><b>保存のチェック（おうちの人へ）</b><p class="p">いったん閉じてから開き直したときに「○ 残っていた」なら、その場所は記録が消えません。</p>
-    <div class="eq"><span>ブラウザの保存（localStorage）</span><span>${f(r.ls)}</span><span>データベース（IndexedDB）</span><span>${f(r.idb)}</span><span>Cookie</span><span>${f(r.ck)}</span><span>キャッシュ</span><span>${f(r.cs)}</span><span>このアプリの記録</span><span>${r.data ? 'あり' : 'なし'}</span></div></div>`;
-}
-
 // ---------- 起動 ----------
 let lastDay = today();
 function tick() { syTick(); idxFetch('index.json', 'okz:idx', render); }
@@ -930,7 +902,7 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
   const fromMS = /[?&]adm=1/.test(location.search);
   if (admTake()) S.acct = fromMS ? 'adm' : (O.acct === 'kid' ? 'kid' : 'adm');
   if (fromMS) history.replaceState(null, '', location.pathname);
-  idxLoad('okz:idx'); render(); tick(); probe();
+  idxLoad('okz:idx'); render(); tick();
   if (!d) Promise.all([idbGet('okz:data'), cacheGet()]).then(([a, b]) => a || b).then(t => {
     let x = null; try { x = JSON.parse(t || 'null'); } catch (_) {}
     if (!x || !x._sync || LS.get('okz:data')) return;
