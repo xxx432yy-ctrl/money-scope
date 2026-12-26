@@ -4,7 +4,7 @@
 //   管理アカウント（親の iPhone）：Money Scope の「おこづかい」タブから開いたときだけ。支払い・取り消し・びん・カード・設定ができ、こどもの画面にも切り替えられる
 // ・Money Scope が作った「こども用の共有」で同期する。記録は端末で暗号化してから送る（サーバーには中身が見えない）
 // ・家計簿の中身は受け取らない。管理アカウントで支払うと、家計簿の明細は Money Scope が作る
-const VER = '2.3.2';
+const VER = '2.3.3';
 // 「ためる」の豚の貯金箱と「おみせ」の屋台（絵文字では意味がずれるので自作の絵）
 const PIG = '<svg class="kic" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="10" r="7" fill="#ffc93c" stroke="#e0a100" stroke-width="2"/><path d="M11 37c-5-1-6 5-2 6" fill="none" stroke="#ff6f9c" stroke-width="3" stroke-linecap="round"/><rect x="19" y="46" width="8" height="12" rx="3" fill="#ff6f9c"/><rect x="38" y="46" width="8" height="12" rx="3" fill="#ff6f9c"/><ellipse cx="32" cy="38" rx="22" ry="17" fill="#ff8fb1"/><path d="M18 27 15 14l12 8z" fill="#ff6f9c"/><rect x="25" y="21" width="13" height="4" rx="2" fill="#c2456f"/><ellipse cx="54" cy="40" rx="6" ry="5.5" fill="#ff6f9c"/><circle cx="52.5" cy="40" r="1.3" fill="#c2456f"/><circle cx="56" cy="40" r="1.3" fill="#c2456f"/><circle cx="44" cy="32" r="2.6" fill="#1f2a44"/></svg>';
 const STALL = '<svg class="kic" viewBox="0 0 64 64" aria-hidden="true"><rect x="11" y="22" width="5" height="36" rx="2" fill="#b07a4a"/><rect x="48" y="22" width="5" height="36" rx="2" fill="#b07a4a"/><path d="M5 12 32 3l27 9z" fill="#ff3d6e"/><rect x="5" y="12" width="13.5" height="10" fill="#ff5c8a"/><rect x="18.5" y="12" width="13.5" height="10" fill="#fff"/><rect x="32" y="12" width="13.5" height="10" fill="#ff5c8a"/><rect x="45.5" y="12" width="13.5" height="10" fill="#fff"/><circle cx="11.75" cy="22" r="6.75" fill="#ff5c8a"/><circle cx="25.25" cy="22" r="6.75" fill="#fff"/><circle cx="38.75" cy="22" r="6.75" fill="#ff5c8a"/><circle cx="52.25" cy="22" r="6.75" fill="#fff"/><circle cx="24" cy="35" r="4.5" fill="#ff3d6e"/><circle cx="33" cy="35" r="4.5" fill="#22b573"/><circle cx="42" cy="35" r="4.5" fill="#ffc93c"/><rect x="6" y="39" width="52" height="5" rx="2" fill="#e08a2a"/><rect x="9" y="44" width="46" height="14" rx="2" fill="#ffb347"/></svg>';
@@ -63,8 +63,13 @@ function flush() {
   if (syCollect()) syLater(1000);
   const txt = JSON.stringify(O);
   if (!LS.set('okz:data', txt)) toast('この端末に保存できませんでした（空き容量を確認してください）');
-  idbPut('okz:data', txt);
+  idbPut('okz:data', txt); cachePut(txt);
 }
+// 控え（キャッシュ）：Amazon Kids のブラウザは閉じると localStorage・IndexedDB・Cookie を消すが、キャッシュは残る
+// サービスワーカーが消すのは okozukai- で始まるキャッシュだけなので、名前を分ける
+const BK_CACHE = 'okzdata', BK_URL = 'okz-backup.json';
+function cachePut(txt) { try { if (self.caches) caches.open(BK_CACHE).then(c => c.put(BK_URL, new Response(txt, { headers: { 'content-type': 'application/json' } }))).catch(() => {}); } catch (_) {} }
+async function cacheGet() { try { if (!self.caches) return null; const r = await (await caches.open(BK_CACHE)).match(BK_URL); return r ? await r.text() : null; } catch (_) { return null; } }
 // 控え：ブラウザを閉じると localStorage が消える環境（Amazon Kids のブラウザなど）でも、IndexedDB に残っていれば戻す
 const IDB = { p: null };
 function idbOpen() { return IDB.p || (IDB.p = new Promise(res => { try { const q = indexedDB.open('okozukai', 1); q.onupgradeneeded = () => q.result.createObjectStore('kv'); q.onsuccess = () => res(q.result); q.onerror = () => res(null); } catch (_) { res(null); } })); }
@@ -926,7 +931,7 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
   if (admTake()) S.acct = fromMS ? 'adm' : (O.acct === 'kid' ? 'kid' : 'adm');
   if (fromMS) history.replaceState(null, '', location.pathname);
   idxLoad('okz:idx'); render(); tick(); probe();
-  if (!d) idbGet('okz:data').then(t => {
+  if (!d) Promise.all([idbGet('okz:data'), cacheGet()]).then(([a, b]) => a || b).then(t => {
     let x = null; try { x = JSON.parse(t || 'null'); } catch (_) {}
     if (!x || !x._sync || LS.get('okz:data')) return;
     O = normalize(x); if (admTake()) S.acct = O.acct === 'kid' ? 'kid' : 'adm';
