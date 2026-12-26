@@ -347,3 +347,4 @@ details.aset>summary small{color:var(--mute);font-weight:500;font-size:13px}
   .arow>input:not(.r){grid-area:n}.arow>input.r{grid-area:a}.arow>.x{grid-area:x}
 }
 #v-adm .p,#v-adm .asplit small{word-break:normal;line-break:strict}
+.probe{margin-top:14px;padding-top:12px;border-top:1px solid var(--rule)}.probe .eq{font-size:13px}
