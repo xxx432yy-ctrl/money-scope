@@ -135,7 +135,7 @@ function renderMain() {
   if (!ks.length) {
     hero.style.removeProperty('--kc');
     hero.innerHTML = !s || s.st === 'gone'
-      ? `<div class="welcome">🧹👛✨</div><h2>お手伝いでおこづかい</h2><p class="p">お手伝いをしたらボタンをタップ。月末に、おうちの人がおこづかいを支払います。</p><p class="p"><b>はじめに（おうちの人へ）</b><br>Money Scope の「おこづかい → こども用タブレット」で招待コードを出し、この端末の設定に貼り付けてください。こども・お手伝い・金額は Money Scope で決めます。</p><div class="brow"><button class="btn red" id="goSet">設定をひらく</button></div>`
+      ? `<div class="welcome">🧹👛✨</div><h2>お手伝いでおこづかい</h2><p class="p">お手伝いをしたらボタンをタップ。月末に、おうちの人がおこづかいを支払います。</p><p class="p"><b>はじめに（おうちの人へ）</b><br>Money Scope の「おこづかい → こども用タブレット」で「タブレットを招待」を押し、出てきたかんたんコード（8文字）をこの端末の設定に打ちこんでください。こども・お手伝い・金額は Money Scope で決めます。</p><div class="brow"><button class="btn red" id="goSet">設定をひらく</button></div>`
       : s.st === 'pending'
         ? `<div class="welcome">⏳</div><h2>おうちの人の「許可」を待っています</h2><p class="p">Money Scope の「おこづかい → こども用タブレット」で「許可」を押してください。</p>`
         : `<div class="welcome">🧹👛✨</div><h2>つながりました！</h2><p class="p">Money Scope の「おこづかい」で、こどもの名前とお手伝いを登録すると、ここに出てきます。</p>`;
