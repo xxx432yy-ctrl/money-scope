@@ -1,7 +1,7 @@
 /* Money Scope — 端末内だけで動く家計簿。記録は localStorage（任意で AES-GCM 暗号化）にのみ保存し、外部へは送信しない。 */
 'use strict';
 {
-const VER = '1.19.0';
+const VER = '1.19.1';
 
 // ---------- 小さな道具 ----------
 const $ = s => document.querySelector(s);
@@ -2350,9 +2350,13 @@ function start() {
 setInterval(() => { if (D && today() !== lastDay) { lastDay = today(); applyFixed(); render(); } }, 60e3);
 (async () => { try { if (navigator.storage && navigator.storage.persist) PERSIST = await navigator.storage.persisted() || await navigator.storage.persist(); } catch (_) {} })();
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-  navigator.serviceWorker.register('sw.js').then(r => {
-    r.addEventListener('updatefound', () => { const w = r.installing; w && w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) toast('新しいバージョンがあります', () => location.reload(), '更新する'); }); });
-  }).catch(() => {});
+  // 新しいバージョンに入れかわったらお知らせ（押すと読みこみ直す）。開きっぱなしでも1時間ごとに確かめる
+  const hadSW = !!navigator.serviceWorker.controller; let swDone = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadSW || swDone) return; swDone = true;
+    toast('新しいバージョンになりました', () => Promise.resolve(flush()).then(() => location.reload()), '読みこむ');
+  });
+  navigator.serviceWorker.register('sw.js').then(r => { setInterval(() => r.update().catch(() => {}), 3600e3); }).catch(() => {});
 }
 if (LS.get('ms:enc')) { document.body.classList.add('locked'); showLock('unlock'); }
 else {
